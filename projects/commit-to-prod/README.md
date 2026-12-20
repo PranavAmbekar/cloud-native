@@ -5,6 +5,8 @@ From the first commit to production, with zero downtime.
 A complete, working delivery pipeline for a small web service, built the way
 I would build it for a real team.
 
+Built by [Pranav Ambekar](https://www.linkedin.com/in/pranav-a-a029921b1/).
+
 **Write-up:** [From First Commit to Production With Zero Downtime](../../blogs/commit-to-production-with-zero-downtime.md)
 
 ![Pipeline overview](docs/images/01-pipeline-overview.png)

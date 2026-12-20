@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-gpu-memory"
+version = "0.2.0"
+description = "How many GPUs, and how many concurrent users, for any Hugging Face LLM"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Pranav Ambekar" }]
+dependencies = []
+
+[project.urls]
+Source = "https://github.com/PranavAmbekar/cloud-native/tree/main/projects/llm-gpu-memory"
+Author = "https://www.linkedin.com/in/pranav-a-a029921b1/"
+
+[project.scripts]
+llm-gpu-memory = "llm_gpu_memory:main"
+
+[tool.setuptools]
+py-modules = ["llm_gpu_memory"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"

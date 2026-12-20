@@ -1,0 +1,34 @@
+name: llm-gpu-memory / ci
+
+on:
+  pull_request:
+    paths: [projects/llm-gpu-memory/**, .github/workflows/llm-gpu-memory-ci.yml]
+  push:
+    branches: [main]
+    paths: [projects/llm-gpu-memory/**, .github/workflows/llm-gpu-memory-ci.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    defaults:
+      run:
+        working-directory: projects/llm-gpu-memory
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install pytest==9.2.0 ruff==0.17.8 .
+      - run: ruff check .
+      - run: pytest -q
+      - name: Installed CLI against live Hugging Face models
+        run: |
+          llm-gpu-memory Qwen/Qwen2.5-7B-Instruct --users 64
+          llm-gpu-memory meta-llama/Llama-3.1-70B-Instruct --users 32 --json > plan.json
+          python -c "import json; assert json.load(open('plan.json'))['recommended_gpus'] == 4"
