@@ -54,7 +54,7 @@ KNOWN_SHAPES = {
 
 def known_shape(ref: str) -> dict | None:
     key = ref.split("/")[-1].lower()
-    return next((v for k, v in KNOWN_SHAPES.items() if key.startswith(f"{k}") or key.startswith(f"meta-{k}")), None)
+    return next((v for k, v in KNOWN_SHAPES.items() if key.startswith((k, f"meta-{k}"))), None)
 
 
 @dataclass(frozen=True)
@@ -103,7 +103,7 @@ def _get_json(url: str, token: str | None) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": f"llm-gpu-memory/{__version__}"})
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310 (fixed https host)
+    with urllib.request.urlopen(req, timeout=20) as r:
         return json.load(r)
 
 

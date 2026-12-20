@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import llm_gpu_memory as g  # noqa: E402
+import llm_gpu_memory as g
 
 CONFIGS = Path(__file__).parent / "configs"  # real config.json files from Hugging Face
 
