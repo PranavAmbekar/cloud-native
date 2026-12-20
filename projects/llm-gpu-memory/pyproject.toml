@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-gpu-memory"
-version = "0.2.0"
-description = "How many GPUs, and how many concurrent users, for any Hugging Face LLM"
+version = "0.3.0"
+description = "GPUs, concurrent users, speed and cost for any Hugging Face LLM"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

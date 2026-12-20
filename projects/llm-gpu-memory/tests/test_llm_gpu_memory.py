@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import sys
 from pathlib import Path
@@ -86,3 +87,74 @@ def test_cli_exit_2_when_it_cannot_fit(capsys):
 def test_rejects_bad_input():
     with pytest.raises(ValueError):
         g.plan(LLAMA70, gpus=0, gpu_gb=80, context=8192)
+
+
+# --- speed and cost (v0.3) ---
+
+
+def test_price_list_is_fresh():
+    """Fails CI when prices are over 120 days old, so nobody quotes stale numbers."""
+    age = (dt.date.today() - dt.date.fromisoformat(g.PRICES_CHECKED)).days
+    assert age <= 120, f"GPU prices checked {g.PRICES_CHECKED}; re-check every source and update"
+
+
+def test_every_offer_has_a_known_gpu_and_source():
+    for o in g.PRICES:
+        assert o.gpu in g.GPUS and o.source and o.gpus >= 1 and o.usd_per_hour > 0
+
+
+def test_per_gpu_hour_and_cheapest():
+    assert g.cheapest("H100-80GB", "aws").per_gpu_hour == pytest.approx(6.88)
+    assert g.cheapest("H100-80GB").provider == "lambda"
+    assert g.cheapest("MI300X") is None
+
+
+def test_speed_is_bandwidth_bound():
+    # 4 x H100, 32 users at 8K: (141.1 GB weights + 85.9 GB KV) / (4 x 3.35 TB/s x 0.6) = 28 ms per step
+    s = g.speed(LLAMA70, gpus=4, bandwidth_tbs=3.35, users=32, context=8192)
+    assert s.tokens_per_s_per_user == pytest.approx(35.4, abs=0.2)
+    assert s.tokens_per_s_total == pytest.approx(32 * s.tokens_per_s_per_user)
+
+
+def test_more_users_slow_each_user_but_raise_total():
+    few = g.speed(LLAMA70, 8, 3.35, 8, 8192)
+    many = g.speed(LLAMA70, 8, 3.35, 156, 8192)
+    assert many.tokens_per_s_per_user < few.tokens_per_s_per_user
+    assert many.tokens_per_s_total > few.tokens_per_s_total
+
+
+def test_cost_per_user_and_per_million_tokens():
+    s = g.speed(LLAMA70, 4, 3.35, 32, 8192)
+    c = g.cost(6.88, 4, 32, s)
+    assert c.usd_per_hour == pytest.approx(27.52)
+    assert c.usd_per_user_month == pytest.approx(27.52 * 730 / 32)
+    assert c.usd_per_million_tokens == pytest.approx(27.52 / (s.tokens_per_s_total * 3600) * 1e6)
+    half = g.cost(6.88, 4, 32, s, load=0.5)
+    assert half.usd_per_million_tokens == pytest.approx(2 * c.usd_per_million_tokens)
+
+
+def test_cli_prices_lists_sources(capsys):
+    assert g.main(["--prices"]) == 0
+    out = capsys.readouterr().out
+    assert "p5.48xlarge" in out and "prices.azure.com" in out
+
+
+def test_cli_json_includes_cost_and_dated_price(capsys):
+    rc = g.main([str(CONFIGS / "qwen2.5-7b.json"), "--params", "7.62e9", "--gpu", "L4", "--provider", "aws",
+                 "--users", "16", "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0 and out["recommended_gpus"] == 2
+    assert out["price"]["checked"] == g.PRICES_CHECKED
+    row = next(r for r in out["plans"] if r["gpus"] == 2)
+    assert row["users_priced"] == 16 and row["cost"]["usd_per_million_tokens"] > 0
+
+
+def test_cli_api_comparison(capsys):
+    g.main([str(CONFIGS / "qwen2.5-7b.json"), "--params", "7.62e9", "--gpu", "L4", "--users", "16",
+            "--api-price", "0.04"])
+    assert "per 1M output tokens" in capsys.readouterr().out
+
+
+def test_custom_gpu_size_hides_speed(capsys):
+    g.main([str(CONFIGS / "qwen2.5-7b.json"), "--params", "7.62e9", "--gpu-gb", "32", "--price", "1.0"])
+    assert "no verified bandwidth" in capsys.readouterr().out
