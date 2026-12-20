@@ -18,7 +18,6 @@ import random
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -126,11 +125,11 @@ def presets():
 
 
 class EstimateRequest(BaseModel):
-    model: Optional[str] = Field(None, description="preset name, e.g. llama-3.1-70b")
-    params_billion: Optional[float] = Field(None, gt=0, le=10000)
-    layers: Optional[int] = Field(None, gt=0, le=1000)
-    kv_heads: Optional[int] = Field(None, gt=0, le=1024)
-    head_dim: Optional[int] = Field(None, gt=0, le=1024)
+    model: str | None = Field(None, description="preset name, e.g. llama-3.1-70b")
+    params_billion: float | None = Field(None, gt=0, le=10000)
+    layers: int | None = Field(None, gt=0, le=1000)
+    kv_heads: int | None = Field(None, gt=0, le=1024)
+    head_dim: int | None = Field(None, gt=0, le=1024)
     precision: str = "bf16"
     context_tokens: int = Field(8192, gt=0, le=2_000_000)
     concurrent_requests: int = Field(8, gt=0, le=10_000)

@@ -303,7 +303,14 @@ schema validation and `terraform validate`.
    no ALB is ever created. The fix: Terraform installs the controller and
    passes `vpcId` and `region`, which it already knows.
 
-The fix for all three is the same habit: break things on purpose before production
+And a fourth, caught by the pipeline itself on its very first run on GitHub:
+the image scan **failed the build**. The FastAPI version I had pinned pulled
+in a Starlette release with three HIGH-severity CVEs (one is a denial of
+service through crafted `Range` headers). The tests were green and the app
+worked fine. Only the scan saw it. I upgraded the dependencies, the scan came
+back clean, and that is exactly the job a gate in CI should do.
+
+The fix for all of these is the same habit: break things on purpose before production
 does it for you, and **check that the alert actually fires**, not just that
 the rule loads.
 

@@ -1,9 +1,10 @@
 .PHONY: test lint image chart tf demo-up demo-release demo-bad demo-down
 
 VENV ?= .venv
+PYTHON ?= python3
 
 $(VENV):
-	python3 -m venv $(VENV) && $(VENV)/bin/pip install -q -r app/requirements-dev.txt
+	$(PYTHON) -m venv $(VENV) && $(VENV)/bin/pip install -q -r app/requirements-dev.txt
 
 lint: $(VENV)
 	cd app && ../$(VENV)/bin/ruff check . && ../$(VENV)/bin/ruff format --check .

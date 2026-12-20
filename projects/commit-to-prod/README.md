@@ -91,7 +91,7 @@ docs/                    architecture, setup, zero-downtime, runbook, images
 
 ## Run it locally (free)
 
-Needs Docker, kind, kubectl and helm.
+Needs Docker, kind, kubectl and helm (and Python 3.11+ for `make test`).
 
 ```bash
 make test               # unit + API tests
