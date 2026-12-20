@@ -1,0 +1,101 @@
+# Defaults are production-shaped. deploy/envs/<env>/values.yaml overrides them.
+
+image:
+  repository: ai-pulse
+  tag: ""            # set by CI (git SHA). Never "latest".
+  pullPolicy: IfNotPresent
+
+environment: local
+replicas: 3
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 256Mi }
+
+# Zero-downtime shutdown budget:
+#   preStop sleep (15s)  -> ALB / kube-proxy stop routing to the pod
+#   uvicorn drain (<=20s, set in the Dockerfile)
+#   total must stay under terminationGracePeriodSeconds
+terminationGracePeriodSeconds: 45
+preStopSleepSeconds: 15
+
+faultErrorRate: "0"   # >0 only to demo an automatic rollback
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+pdb:
+  enabled: true
+  minAvailable: 2
+
+rollout:
+  # Canary steps. Analysis runs in the background from the first step and
+  # aborts + rolls back automatically if the canary breaks the SLO.
+  steps:
+    - setWeight: 10
+    - pause: { duration: 2m }
+    - setWeight: 25
+    - pause: { duration: 2m }
+    - setWeight: 50
+    - pause: { duration: 3m }
+  analysis:
+    enabled: true
+    startingStep: 1
+    interval: 30s
+    failureLimit: 2
+    successRateThreshold: 0.99
+    latencyP95ThresholdSeconds: 0.5
+    prometheusAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+  trafficRouting:
+    # alb: weighted target groups on the AWS Load Balancer Controller.
+    # none: replica-ratio canary (used on kind, where there is no ALB).
+    type: alb
+
+service:
+  port: 80
+  targetPort: 8080
+
+ingress:
+  enabled: true
+  className: alb
+  host: ""                    # e.g. ai-pulse.example.com
+  certificateArn: ""          # ACM certificate for HTTPS
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /readyz
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "5"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/target-group-attributes: deregistration_delay.timeout_seconds=30
+
+monitoring:
+  serviceMonitor: true
+  prometheusRule: true
+  dashboard: true
+  sloAvailability: 0.999      # 99.9% of requests are not 5xx over 30 days
+  latencyP95Seconds: 0.5
+
+networkPolicy:
+  enabled: true
+  # Namespaces allowed to reach the pods besides the ALB (which uses pod IPs).
+  allowFromNamespaces: [monitoring]
+
+trafficGenerator:
+  # Synthetic requests so canary analysis always has data. Staging only.
+  enabled: false
+  requestsPerSecond: 5
+  targetUrl: ""   # default: http://<release>-root (in-cluster)
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  seccompProfile: { type: RuntimeDefault }
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }

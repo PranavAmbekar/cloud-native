@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Pulse: what AI is and what it costs to run</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body>
+  <header>
+    <h1>AI Pulse</h1>
+    <p class="lede">What AI is, how it is changing the world, and the compute it takes to run it.</p>
+  </header>
+
+  <nav>
+    {% for s in sections %}<a href="#{{ s.id }}">{{ s.title }}</a>{% endfor %}
+    <a href="#estimator">GPU estimator</a>
+  </nav>
+
+  <main>
+    {% for s in sections %}
+    <section id="{{ s.id }}">
+      <h2>{{ s.title }}</h2>
+      {% for p in s.body %}<p>{{ p }}</p>{% endfor %}
+    </section>
+    {% endfor %}
+
+    <section id="estimator">
+      <h2>How many GPUs does a model need?</h2>
+      <form id="est">
+        <label>Model
+          <select name="model">{% for m in presets %}<option{% if m == 'llama-3.1-70b' %} selected{% endif %}>{{ m }}</option>{% endfor %}</select>
+        </label>
+        <label>Precision
+          <select name="precision">{% for p in precisions %}<option{% if p == 'bf16' %} selected{% endif %}>{{ p }}</option>{% endfor %}</select>
+        </label>
+        <label>GPU
+          <select name="gpu">{% for g in gpus %}<option{% if g == 'H100-80GB' %} selected{% endif %}>{{ g }}</option>{% endfor %}</select>
+        </label>
+        <label>Context tokens <input type="number" name="context_tokens" value="8192" min="1"></label>
+        <label>Concurrent requests <input type="number" name="concurrent_requests" value="8" min="1"></label>
+        <button type="submit">Estimate</button>
+      </form>
+      <div id="result" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span>version {{ version }} · {{ sha }} · {{ environment }}</span>
+    <span>An open-source demo of a commit-to-production pipeline.</span>
+  </footer>
+
+  <script>
+    const form = document.getElementById('est');
+    const out = document.getElementById('result');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(form));
+      d.context_tokens = Number(d.context_tokens);
+      d.concurrent_requests = Number(d.concurrent_requests);
+      const r = await fetch('/api/v1/compute/estimate', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(d)
+      });
+      const j = await r.json();
+      if (!r.ok) { out.textContent = j.detail || j.error || 'Request failed'; return; }
+      out.innerHTML = `
+        <table>
+          <tr><td>Weights</td><td>${j.weights_gb} GB</td></tr>
+          <tr><td>KV cache</td><td>${j.kv_cache_gb} GB</td></tr>
+          <tr><td>Overhead (10%)</td><td>${j.overhead_gb} GB</td></tr>
+          <tr class="total"><td>Total</td><td>${j.total_gb} GB</td></tr>
+          <tr><td>${j.gpu} cards needed</td><td>${j.gpus_needed}</td></tr>
+        </table>`;
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+environment: prod
+image:
+  repository: 123456789012.dkr.ecr.ap-south-1.amazonaws.com/ai-pulse   # replaced by terraform output
+  tag: "0000000"                                                       # promoted from staging by a reviewed PR
+autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 10 }
+pdb: { enabled: true, minAvailable: 2 }
+ingress:
+  host: ai-pulse.example.com
+  certificateArn: ""

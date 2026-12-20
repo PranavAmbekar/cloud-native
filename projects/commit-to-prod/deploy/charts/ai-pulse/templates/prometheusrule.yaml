@@ -1,0 +1,86 @@
+{{- if .Values.monitoring.prometheusRule }}
+{{- $ns := .Release.Namespace }}
+{{- $budget := sub 1.0 .Values.monitoring.sloAvailability }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "ai-pulse.labels" . | nindent 4 }}
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: ai-pulse.recording
+      rules:
+        {{- range $w := list "5m" "30m" "1h" "6h" }}
+        - record: aipulse:error_ratio:rate{{ $w }}
+          expr: |
+            sum(rate(http_requests_total{namespace="{{ $ns }}",status=~"5.."}[{{ $w }}]))
+            /
+            sum(rate(http_requests_total{namespace="{{ $ns }}"}[{{ $w }}]))
+        {{- end }}
+
+    - name: ai-pulse.slo
+      rules:
+        # Multi-window burn-rate alerts (Google SRE workbook, chapter 5).
+        # 14.4x burns 2% of a 30-day budget in 1h; 6x burns 5% in 6h.
+        - alert: AIPulseErrorBudgetFastBurn
+          expr: |
+            aipulse:error_ratio:rate1h > (14.4 * {{ $budget }})
+            and
+            aipulse:error_ratio:rate5m > (14.4 * {{ $budget }})
+          for: 2m
+          labels: { severity: critical, service: ai-pulse }
+          annotations:
+            summary: AI Pulse is burning its error budget fast
+            description: "Error ratio {{ "{{" }} $value | humanizePercentage {{ "}}" }} over 1h. At this rate the 30-day budget is gone in about 2 days."
+            runbook_url: https://github.com/PranavAmbekar/cloud-native/blob/main/projects/commit-to-prod/docs/runbook.md#error-budget-burn
+        - alert: AIPulseErrorBudgetSlowBurn
+          expr: |
+            aipulse:error_ratio:rate6h > (6 * {{ $budget }})
+            and
+            aipulse:error_ratio:rate30m > (6 * {{ $budget }})
+          for: 15m
+          labels: { severity: warning, service: ai-pulse }
+          annotations:
+            summary: AI Pulse is burning its error budget
+            description: "Error ratio {{ "{{" }} $value | humanizePercentage {{ "}}" }} over 6h."
+            runbook_url: https://github.com/PranavAmbekar/cloud-native/blob/main/projects/commit-to-prod/docs/runbook.md#error-budget-burn
+
+    - name: ai-pulse.health
+      rules:
+        - alert: AIPulseHighLatency
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace="{{ $ns }}"}[5m])))
+            > {{ .Values.monitoring.latencyP95Seconds }}
+          for: 10m
+          labels: { severity: warning, service: ai-pulse }
+          annotations:
+            summary: AI Pulse p95 latency is above {{ .Values.monitoring.latencyP95Seconds }}s
+            runbook_url: https://github.com/PranavAmbekar/cloud-native/blob/main/projects/commit-to-prod/docs/runbook.md#high-latency
+        - alert: AIPulseNoReadyPods
+          expr: |
+            (sum(kube_pod_status_ready{namespace="{{ $ns }}",pod=~"{{ .Release.Name }}-[a-z0-9]+-[a-z0-9]+",condition="true"}) or on() vector(0)) < 1
+          for: 2m
+          labels: { severity: critical, service: ai-pulse }
+          annotations:
+            summary: AI Pulse has no ready pods
+            runbook_url: https://github.com/PranavAmbekar/cloud-native/blob/main/projects/commit-to-prod/docs/runbook.md#no-ready-pods
+        - alert: AIPulsePodCrashLooping
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace="{{ $ns }}",pod=~"{{ .Release.Name }}-.*"}[15m]) > 3
+          labels: { severity: warning, service: ai-pulse }
+          annotations:
+            summary: "Pod {{ "{{" }} $labels.pod {{ "}}" }} restarted more than 3 times in 15m"
+            runbook_url: https://github.com/PranavAmbekar/cloud-native/blob/main/projects/commit-to-prod/docs/runbook.md#crashloop
+        - alert: AIPulseRolloutAborted
+          expr: |
+            # The controller exports this; the rollout's namespace arrives as exported_namespace.
+            max(rollout_info{exported_namespace="{{ $ns }}",name="{{ .Release.Name }}",phase=~"Abort|Degraded"}) == 1
+          for: 1m
+          labels: { severity: warning, service: ai-pulse }
+          annotations:
+            summary: A canary of AI Pulse was rolled back
+            description: Canary analysis failed and Argo Rollouts returned traffic to the stable version. Users were not affected beyond the canary share.
+            runbook_url: https://github.com/PranavAmbekar/cloud-native/blob/main/projects/commit-to-prod/docs/runbook.md#rollout-aborted
+{{- end }}

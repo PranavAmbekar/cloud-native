@@ -1,0 +1,49 @@
+# Promote whatever is running in staging to prod through a pull request.
+# The PR review is the production gate; merging it is the deploy.
+name: commit-to-prod / promote-to-prod
+
+on:
+  workflow_dispatch:
+
+# Runners: the self-hosted AWS fleet (terraform/modules/github-runner) once the
+# repo variable SELF_HOSTED_RUNNERS=true is set; GitHub-hosted until then.
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  open-pr:
+    runs-on: ${{ vars.SELF_HOSTED_RUNNERS == 'true' && fromJSON('["self-hosted","aws","linux","x64"]') || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Copy the staging tag into prod
+        id: tag
+        run: |
+          tag=$(grep -E '^  tag: ' projects/commit-to-prod/deploy/envs/staging/values.yaml | sed -E 's/.*"(.*)".*/\1/')
+          sed -i -E "s|^(  tag: )\"[^\"]*\"|\1\"$tag\"|" projects/commit-to-prod/deploy/envs/prod/values.yaml
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Open PR
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        with:
+          script: |
+            const { execSync } = require('child_process');
+            const tag = process.env.TAG;
+            const branch = `commit-to-prod/promote-${tag.slice(0, 7)}`;
+            execSync('git config user.name "github-actions[bot]"');
+            execSync('git config user.email "41898282+github-actions[bot]@users.noreply.github.com"');
+            execSync(`git checkout -b ${branch}`);
+            execSync('git commit -am "deploy(prod): ai-pulse ' + tag.slice(0, 7) + '"');
+            execSync(`git push -u origin ${branch}`);
+            const { data: pr } = await github.rest.pulls.create({
+              ...context.repo, head: branch, base: 'main',
+              title: `deploy(prod): ai-pulse ${tag.slice(0, 7)}`,
+              body: [
+                `Promotes \`${tag}\` from staging to prod.`,
+                '',
+                'Before merging: check the staging canary finished Healthy in Argo Rollouts and the AI Pulse dashboard shows no error-budget burn.',
+                'Merging starts a canary in prod (10% → 25% → 50% → 100%) with automatic rollback on SLO breach.',
+              ].join('\n'),
+            });
+            core.notice(`Opened ${pr.html_url}`);

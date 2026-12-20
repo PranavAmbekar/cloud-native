@@ -1,0 +1,22 @@
+{{- if .Values.monitoring.serviceMonitor }}
+# PodMonitor, not ServiceMonitor: during a canary the stable Service only selects
+# stable pods, and the analysis needs metrics from the canary pods. The
+# rollouts-pod-template-hash label tells stable and canary series apart.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "ai-pulse.labels" . | nindent 4 }}
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels: {{- include "ai-pulse.selectorLabels" . | nindent 6 }}
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+  podTargetLabels:
+    - rollouts-pod-template-hash
+    - environment
+{{- end }}

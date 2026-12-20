@@ -1,0 +1,97 @@
+# Pull requests: everything that can be checked without touching AWS.
+name: commit-to-prod / ci
+
+on:
+  pull_request:
+    paths: ['projects/commit-to-prod/**', .github/workflows/commit-to-prod-*.yml]
+  push:
+    branches: [main]
+    paths: ['projects/commit-to-prod/**', .github/workflows/commit-to-prod-*.yml]
+
+# Runners: the self-hosted AWS fleet (terraform/modules/github-runner) once the
+# repo variable SELF_HOSTED_RUNNERS=true is set; GitHub-hosted until then.
+permissions:
+  contents: read
+
+# The repo is public. Pull requests from forks run untrusted code, so they go to
+# GitHub-hosted runners and never reach the AWS runners. (Also set "Require approval for all external
+# contributors" in Settings → Actions.)
+
+concurrency:
+  group: commit-to-prod-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: lint + test
+    runs-on: ${{ (vars.SELF_HOSTED_RUNNERS == 'true' && !github.event.pull_request.head.repo.fork) && fromJSON('["self-hosted","aws","linux","x64"]') || 'ubuntu-latest' }}
+    container: python:3.12-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install
+        working-directory: projects/commit-to-prod/app
+        run: pip install --no-cache-dir -r requirements-dev.txt
+      - name: Lint
+        working-directory: projects/commit-to-prod/app
+        run: ruff check . && ruff format --check .
+      - name: Test
+        working-directory: projects/commit-to-prod/app
+        run: pytest -q
+
+  image:
+    name: build + scan image
+    runs-on: ${{ (vars.SELF_HOSTED_RUNNERS == 'true' && !github.event.pull_request.head.repo.fork) && fromJSON('["self-hosted","aws","linux","x64"]') || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: projects/commit-to-prod/app
+          load: true
+          tags: ai-pulse:ci
+          build-args: |
+            APP_VERSION=${{ github.sha }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan (fail on fixable HIGH/CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.77.0 image --exit-code 1 --ignore-unfixed \
+            --severity HIGH,CRITICAL --no-progress ai-pulse:ci
+
+  manifests:
+    name: chart lint + render
+    runs-on: ${{ (vars.SELF_HOSTED_RUNNERS == 'true' && !github.event.pull_request.head.repo.fork) && fromJSON('["self-hosted","aws","linux","x64"]') || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with: { version: v3.19.0 }
+      - name: Lint and render every environment
+        run: |
+          for env in staging prod local; do
+            helm lint projects/commit-to-prod/deploy/charts/ai-pulse -f "projects/commit-to-prod/deploy/envs/$env/values.yaml"
+            helm template ai-pulse projects/commit-to-prod/deploy/charts/ai-pulse -f "projects/commit-to-prod/deploy/envs/$env/values.yaml" > "/tmp/$env.yaml"
+          done
+      - name: Validate against Kubernetes + CRD schemas
+        run: |
+          docker run --rm -v /tmp:/m ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /m/staging.yaml /m/prod.yaml /m/local.yaml
+
+  terraform:
+    name: terraform fmt + validate
+    runs-on: ${{ (vars.SELF_HOSTED_RUNNERS == 'true' && !github.event.pull_request.head.repo.fork) && fromJSON('["self-hosted","aws","linux","x64"]') || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: { terraform_version: 1.13.4 }
+      - run: terraform fmt -check -recursive projects/commit-to-prod/terraform
+      - name: validate
+        run: |
+          for d in projects/commit-to-prod/terraform/bootstrap projects/commit-to-prod/terraform/envs/prod; do
+            terraform -chdir="$d" init -backend=false -input=false
+            terraform -chdir="$d" validate
+          done

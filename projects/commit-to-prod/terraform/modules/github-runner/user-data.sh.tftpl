@@ -1,0 +1,52 @@
+#!/bin/bash
+# Bootstraps an ephemeral GitHub Actions runner. Rendered by Terraform.
+set -euo pipefail
+
+dnf install -y -q docker git jq libicu tar gzip
+systemctl enable --now docker
+useradd --create-home --groups docker runner
+
+RUNNER_DIR=/home/runner/actions-runner
+mkdir -p "$RUNNER_DIR"
+cd "$RUNNER_DIR"
+curl -fsSL -o runner.tgz \
+  "https://github.com/actions/runner/releases/download/v${runner_version}/actions-runner-linux-x64-${runner_version}.tar.gz"
+tar xzf runner.tgz && rm runner.tgz
+chown -R runner:runner /home/runner
+
+cat > /usr/local/bin/gh-runner-loop <<'LOOP'
+#!/bin/bash
+# Register -> run one job -> exit. systemd restarts it for the next job.
+set -euo pipefail
+cd /home/runner/actions-runner
+PAT=$(aws secretsmanager get-secret-value --region "${region}" --secret-id "${secret_id}" \
+        --query SecretString --output text)
+TOKEN=$(curl -fsSL -X POST \
+  -H "Authorization: Bearer $PAT" -H "Accept: application/vnd.github+json" \
+  "https://api.github.com/repos/${repo}/actions/runners/registration-token" | jq -r .token)
+unset PAT
+./config.sh --unattended --ephemeral --replace \
+  --url "https://github.com/${repo}" --token "$TOKEN" \
+  --name "$(hostname)-$(date +%s)" --labels "${labels}"
+exec ./run.sh
+LOOP
+chmod 755 /usr/local/bin/gh-runner-loop
+
+cat > /etc/systemd/system/gh-runner.service <<'UNIT'
+[Unit]
+Description=Ephemeral GitHub Actions runner
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+User=runner
+ExecStart=/usr/local/bin/gh-runner-loop
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now gh-runner

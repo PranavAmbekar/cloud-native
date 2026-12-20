@@ -1,0 +1,37 @@
+{{- /* stable gets production traffic; canary gets the canary's share. Argo Rollouts
+       rewrites their selectors with the pod-template hash of each ReplicaSet. */ -}}
+{{- range $role := list "stable" "canary" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $.Release.Name }}-{{ $role }}
+  labels:
+    {{- include "ai-pulse.labels" $ | nindent 4 }}
+    role: {{ $role }}
+spec:
+  type: ClusterIP
+  selector: {{- include "ai-pulse.selectorLabels" $ | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $.Values.service.port }}
+      targetPort: http
+{{- end }}
+---
+# root selects every pod regardless of version. Argo Rollouts never rewrites it,
+# so in-cluster callers (the traffic generator, smoke tests) hit stable and
+# canary pods in proportion to their replica counts.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-root
+  labels:
+    {{- include "ai-pulse.labels" . | nindent 4 }}
+    role: root
+spec:
+  type: ClusterIP
+  selector: {{- include "ai-pulse.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http

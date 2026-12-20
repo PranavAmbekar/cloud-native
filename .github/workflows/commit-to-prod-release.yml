@@ -1,0 +1,88 @@
+# Merge to main -> immutable image in ECR -> signed -> staging tag bumped in git.
+# Argo CD notices the commit and runs a canary in staging.
+name: commit-to-prod / release
+
+on:
+  push:
+    branches: [main]
+    paths: [projects/commit-to-prod/app/**]
+  workflow_dispatch:
+
+# Runners: the self-hosted AWS fleet (terraform/modules/github-runner) once the
+# repo variable SELF_HOSTED_RUNNERS=true is set; GitHub-hosted until then.
+permissions:
+  contents: write   # commit the staging tag bump
+  id-token: write   # GitHub OIDC -> AWS role, and keyless cosign
+
+concurrency:
+  group: commit-to-prod-release
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build-push:
+    if: vars.AWS_ACCOUNT_ID != ''   # off until the AWS stack exists
+    runs-on: ${{ vars.SELF_HOSTED_RUNNERS == 'true' && fromJSON('["self-hosted","aws","linux","x64"]') || 'ubuntu-latest' }}
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/gha-commit-to-prod-ci
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+      - id: meta
+        run: echo "image=${{ steps.ecr.outputs.registry }}/ai-pulse" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: projects/commit-to-prod/app
+          load: true
+          tags: ${{ steps.meta.outputs.image }}:${{ env.IMAGE_TAG }}
+          build-args: |
+            APP_VERSION=${{ env.IMAGE_TAG }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+      - name: Scan before push
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.77.0 image --exit-code 1 --ignore-unfixed \
+            --severity CRITICAL --no-progress ${{ steps.meta.outputs.image }}:${{ env.IMAGE_TAG }}
+      - name: Push (tag = git SHA, repository is IMMUTABLE)
+        id: push
+        run: |
+          docker push ${{ steps.meta.outputs.image }}:${{ env.IMAGE_TAG }}
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ steps.meta.outputs.image }}:${{ env.IMAGE_TAG }} | cut -d@ -f2)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign image (keyless, GitHub OIDC identity)
+        run: cosign sign --yes ${{ steps.meta.outputs.image }}@${{ steps.push.outputs.digest }}
+
+  deploy-staging:
+    needs: build-push
+    runs-on: ${{ vars.SELF_HOSTED_RUNNERS == 'true' && fromJSON('["self-hosted","aws","linux","x64"]') || 'ubuntu-latest' }}
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Bump staging image tag
+        run: |
+          sed -i -E "s|^(  tag: )\"[^\"]*\"|\1\"${IMAGE_TAG}\"|" projects/commit-to-prod/deploy/envs/staging/values.yaml
+          grep -q "tag: \"${IMAGE_TAG}\"" projects/commit-to-prod/deploy/envs/staging/values.yaml
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add projects/commit-to-prod/deploy/envs/staging/values.yaml
+          git commit -m "commit-to-prod: deploy(staging): ai-pulse ${IMAGE_TAG::7}"
+          git push
+      - name: Summary
+        run: |
+          echo "### Staging rollout started" >> "$GITHUB_STEP_SUMMARY"
+          echo "Image \`${IMAGE_TAG::7}\` is in git. Argo CD syncs it and Argo Rollouts runs the canary with automated analysis." >> "$GITHUB_STEP_SUMMARY"

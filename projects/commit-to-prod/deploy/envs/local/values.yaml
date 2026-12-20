@@ -1,0 +1,18 @@
+# kind cluster: no ALB, no HPA metrics server needed, image loaded with `kind load`.
+environment: local
+image: { repository: ai-pulse, tag: local, pullPolicy: Never }
+replicas: 4
+autoscaling: { enabled: false }
+pdb: { enabled: true, minAvailable: 3 }
+ingress: { enabled: false }
+networkPolicy: { enabled: false }
+rollout:
+  trafficRouting: { type: none }
+  steps:
+    - setWeight: 25
+    - pause: { duration: 60s }
+    - setWeight: 50
+    - pause: { duration: 60s }
+  analysis:
+    interval: 15s
+trafficGenerator: { enabled: true, requestsPerSecond: 10 }

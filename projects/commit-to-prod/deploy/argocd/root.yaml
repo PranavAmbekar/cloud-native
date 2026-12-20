@@ -1,0 +1,18 @@
+# App of apps. Terraform applies this one object after installing Argo CD;
+# from then on Argo CD manages everything under deploy/argocd/apps from git.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/PranavAmbekar/cloud-native.git
+    targetRevision: main
+    path: projects/commit-to-prod/deploy/argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

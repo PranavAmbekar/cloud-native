@@ -1,0 +1,15 @@
+{{- if .Values.monitoring.dashboard }}
+# Picked up by the Grafana sidecar in kube-prometheus-stack (label grafana_dashboard).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-dashboard
+  labels:
+    {{- include "ai-pulse.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: AI Pulse
+data:
+  ai-pulse.json: |-
+{{ .Files.Get "dashboards/ai-pulse.json" | indent 4 }}
+{{- end }}

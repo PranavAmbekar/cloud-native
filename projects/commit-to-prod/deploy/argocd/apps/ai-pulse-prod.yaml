@@ -1,0 +1,37 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ai-pulse-prod
+  namespace: argocd
+  annotations: { argocd.argoproj.io/sync-wave: "0" }
+  # Deleting the Application deletes its resources (and so the ALB).
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/PranavAmbekar/cloud-native.git
+    targetRevision: main
+    path: projects/commit-to-prod/deploy/charts/ai-pulse
+    helm:
+      releaseName: ai-pulse
+      valueFiles: [../../envs/prod/values.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-pulse-prod
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+    managedNamespaceMetadata:
+      labels:
+        # AWS LB Controller adds a readiness gate so a new pod only counts as
+        # ready once the ALB target group reports it healthy.
+        elbv2.k8s.aws/pod-readiness-gate-inject: enabled
+  # Argo Rollouts rewrites these at runtime; do not let Argo CD fight it.
+  ignoreDifferences:
+    - group: networking.k8s.io
+      kind: Ingress
+      jqPathExpressions: ['.metadata.annotations | with_entries(select(.key | startswith("alb.ingress.kubernetes.io/actions")))']
+    - group: ""
+      kind: Service
+      jqPathExpressions: ['.spec.selector."rollouts-pod-template-hash"']

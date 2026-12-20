@@ -1,0 +1,19 @@
+# Trimmed kube-prometheus-stack for a laptop.
+fullnameOverride: kube-prometheus-stack
+prometheus:
+  prometheusSpec:
+    retention: 1d
+    scrapeInterval: 15s
+    podMonitorSelector: { matchLabels: { release: kube-prometheus-stack } }
+    ruleSelector: { matchLabels: { release: kube-prometheus-stack } }
+    serviceMonitorSelector: { matchLabels: { release: kube-prometheus-stack } }
+alertmanager: { enabled: false }
+grafana:
+  # Local only: open Grafana without a login so it can be screenshotted.
+  grafana.ini:
+    auth.anonymous: { enabled: true, org_role: Viewer }
+  sidecar: { dashboards: { enabled: true, searchNamespace: ALL, folderAnnotation: grafana_folder, provider: { foldersFromFilesStructure: true } } }
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }

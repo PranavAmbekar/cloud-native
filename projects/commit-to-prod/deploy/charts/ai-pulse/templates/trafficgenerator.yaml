@@ -1,0 +1,42 @@
+{{- if .Values.trafficGenerator.enabled }}
+# Steady synthetic traffic so canary analysis has data even when no users are
+# around (staging). With ALB routing, point targetUrl at the public host so the
+# requests go through the weighted ALB rule; otherwise it uses the root Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-traffic
+  labels: {{- include "ai-pulse.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: {{ .Release.Name }}-traffic }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: {{ .Release.Name }}-traffic }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: curl
+          image: curlimages/curl:8.11.1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 32Mi }
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              url={{ .Values.trafficGenerator.targetUrl | default (printf "http://%s-root:%v" .Release.Name .Values.service.port) }}
+              while true; do
+                curl -s -o /dev/null -X POST "$url/api/v1/compute/estimate" \
+                  -H 'content-type: application/json' -d '{"model":"llama-3.1-8b","gpu":"L4"}'
+                curl -s -o /dev/null "$url/api/v1/info"
+                sleep {{ divf 1.0 .Values.trafficGenerator.requestsPerSecond }}
+              done
+{{- end }}

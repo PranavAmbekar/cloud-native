@@ -1,0 +1,21 @@
+# Counts every non-200 answer while a rollout runs. Zero downtime = 0 failures.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: probe
+  namespace: ai-pulse-local
+spec:
+  restartPolicy: Never
+  containers:
+    - name: probe
+      image: curlimages/curl:8.11.1
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          ok=0; bad=0
+          while true; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://ai-pulse-root/readyz)
+            if [ "$code" = "200" ]; then ok=$((ok+1)); else bad=$((bad+1)); echo "$(date +%T) got $code"; fi
+            [ $(( (ok+bad) % 200 )) -eq 0 ] && echo "$(date +%T) ok=$ok failed=$bad"
+            sleep 0.05
+          done
