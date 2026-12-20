@@ -2,7 +2,7 @@
 
 Notes, guides and working projects on cloud-native and AI infrastructure.
 
-By [Pranav Ambekar](https://www.linkedin.com/in/pranav-a-a029921b1/), Site Reliability & Production Engineer. Connect on [LinkedIn](https://www.linkedin.com/in/pranav-a-a029921b1/) for new projects.
+By [Pranav Ambekar](https://www.linkedin.com/in/pranav-a-a029921b1/), Site Reliability & Production Engineer. Connect on [LinkedIn](https://www.linkedin.com/in/pranav-a-a029921b1/) for new projects, or read the write-ups at [pranavambekar.github.io](https://pranavambekar.github.io).
 
 ## Projects
 
