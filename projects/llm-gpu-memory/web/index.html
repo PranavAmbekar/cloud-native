@@ -97,7 +97,8 @@ const POPULAR = [
   ["Qwen2.5 7B", "Qwen/Qwen2.5-7B-Instruct"],
   ["Qwen2.5 72B", "Qwen/Qwen2.5-72B-Instruct"],
   ["Mistral 7B", "mistralai/Mistral-7B-Instruct-v0.3"],
-  ["DeepSeek V3", "deepseek-ai/DeepSeek-V3"],
+  ["DeepSeek V3.2", "deepseek-ai/DeepSeek-V3.2"],
+  ["gpt-oss 120B", "openai/gpt-oss-120b"],
 ];
 for (const [label, id] of POPULAR) {
   $("popular").insertAdjacentHTML("beforeend", `<option value="${id}">`);
@@ -112,6 +113,7 @@ for (const d of Object.keys(DATA.bytes)) {
   $("weights").insertAdjacentHTML("beforeend", `<option>${d}</option>`);
   $("kv").insertAdjacentHTML("beforeend", `<option>${d}</option>`);
 }
+$("weights").insertAdjacentHTML("beforeend", `<option value="published">as published (real file size)</option>`);
 for (const p of [...new Set(DATA.prices.map((o) => o.provider))].sort())
   $("provider").insertAdjacentHTML("beforeend", `<option>${p}</option>`);
 $("gpu").value = "H100-80GB"; $("weights").value = "bf16"; $("kv").value = "bf16";
@@ -136,6 +138,11 @@ async function loadModel(ref) {
   catch (e) { throw new Error(`Hugging Face has no model "${ref}" (${e.message}). Check the id, e.g. Qwen/Qwen2.5-7B-Instruct.`); }
   const params = info.safetensors && info.safetensors.total;
   if (!params) throw new Error(`${ref} does not publish a parameter count, so its size can't be worked out.`);
+  let published = null;
+  try {
+    const files = await getJSON(`${HF}/api/models/${ref}/tree/main`);
+    published = files.filter((f) => f.type === "file" && f.path.endsWith(".safetensors")).reduce((a, f) => a + f.size, 0) || null;
+  } catch (e) { /* file list unavailable: "as published" is then not offered for this model */ }
   let cfg, note = "";
   try { cfg = await getJSON(`${HF}/${ref}/resolve/main/config.json`); }
   catch (e) {
@@ -143,7 +150,7 @@ async function loadModel(ref) {
     if (!cfg) throw new Error(`${ref} is gated: its config can only be read after accepting its license. Try a non-gated copy of the same model.`);
     note = "This model is gated, so its published shape was used.";
   }
-  const m = { ...modelFromConfig(ref, cfg, params), note };
+  const m = { ...modelFromConfig(ref, cfg, params, published), note };
   cache.set(ref, m);
   return m;
 }
@@ -171,11 +178,16 @@ async function run() {
   try { m = await loadModel(ref); }
   catch (e) { $("status").className = "err"; $("status").textContent = e.message; $("out").innerHTML = ""; return; }
   $("status").textContent = m.note;
+  if (opts.weights === "published" && !m.published_bytes) {
+    $("status").className = "err"; $("status").textContent = "This model's file sizes aren't listed, so pick a precision instead of \"as published\".";
+    return;
+  }
 
   const r = analyse(m, opts);
   const w = r.rows[0].weights_gb;
   const fit = r.rows.find((x) => x.gpus === r.recommended_gpus);
-  const attn = m.mla_dim ? `compressed KV cache (${m.mla_dim} wide)` : `${m.kv_heads} KV heads`;
+  let attn = m.mla_dim ? `compressed KV cache (${m.mla_dim} wide)` : `${m.kv_heads} KV heads`;
+  if (m.sliding_layers) attn += `, ${m.sliding_layers} layers see only the last ${m.window} tokens`;
   const offer = r.offer ? `${r.offer.provider} ${r.offer.instance}, ${r.offer.region}` : "your price";
 
   let verdict = "";
@@ -208,7 +220,7 @@ async function run() {
   $("out").innerHTML = `
     <div class="facts">
       <div class="fact"><b>${big(m.params)}</b><span>parameters · ${m.layers} layers · ${attn}</span></div>
-      <div class="fact"><b>${w.toFixed(1)} GB</b><span>weights in ${opts.weights}</span></div>
+      <div class="fact"><b>${w.toFixed(1)} GB</b><span>weights ${opts.weights === "published" ? "as published" : "in " + opts.weights}</span></div>
       <div class="fact"><b>${r.kv_gb_per_conversation.toFixed(2)} GB</b><span>KV cache per ${opts.context.toLocaleString("en-US")}-token conversation (${opts.kv})</span></div>
       <div class="fact"><b>${r.usd_per_gpu_hour ? money(r.usd_per_gpu_hour) : "–"}</b><span>per GPU-hour · ${r.usd_per_gpu_hour ? esc(offer) : "no listed price for this GPU"}</span></div>
     </div>

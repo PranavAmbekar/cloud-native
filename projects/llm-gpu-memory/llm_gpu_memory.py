@@ -30,7 +30,7 @@ import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 GB = 1e9
 HOURS_PER_MONTH = 730
@@ -128,13 +128,31 @@ class Model:
     kv_heads: int
     head_dim: int
     mla_dim: int = 0  # DeepSeek-style latent attention: cached width per layer, replaces 2 x kv_heads x head_dim
+    sliding_layers: int = 0  # layers that only attend to the last `window` tokens (config layer_types)
+    window: int = 0
+    published_bytes: float | None = None  # size of the checkpoint's safetensors files, as shipped
 
     def kv_bytes_per_token(self, kv_dtype: str = "bf16") -> float:
+        """Per token of context, counting every layer (the cost while the context is short)."""
         width = self.mla_dim if self.mla_dim else 2 * self.kv_heads * self.head_dim
         return self.layers * width * BYTES[kv_dtype]
 
+    def kv_bytes(self, context: int, kv_dtype: str = "bf16") -> float:
+        """One conversation of `context` tokens. Sliding-window layers keep at most `window` tokens."""
+        per_layer = self.kv_bytes_per_token(kv_dtype) / self.layers
+        full = self.layers - self.sliding_layers
+        return per_layer * (full * context + self.sliding_layers * min(context, self.window))
 
-def model_from_config(name: str, cfg: dict, params: float) -> Model:
+    def weight_bytes(self, weights_dtype: str) -> float:
+        """'published' = the checkpoint as shipped (fp8 DeepSeek, 4-bit gpt-oss); else params x precision."""
+        if weights_dtype == "published":
+            if not self.published_bytes:
+                raise ValueError(f"{self.name}: published checkpoint size unknown; pick a precision")
+            return self.published_bytes
+        return self.params * BYTES[weights_dtype]
+
+
+def model_from_config(name: str, cfg: dict, params: float, published_bytes: float | None = None) -> Model:
     """Pull the attention shape out of a Hugging Face config.json."""
     c = cfg.get("text_config") or cfg  # multimodal models nest the language model
     heads = c["num_attention_heads"]
@@ -142,6 +160,8 @@ def model_from_config(name: str, cfg: dict, params: float) -> Model:
     mla = 0
     if c.get("kv_lora_rank"):
         mla = c["kv_lora_rank"] + c.get("qk_rope_head_dim", 0)
+    # Only an explicit per-layer list counts: Qwen configs carry a sliding_window value but leave it off.
+    sliding = sum(t == "sliding_attention" for t in c.get("layer_types") or [])
     return Model(
         name=name,
         params=params,
@@ -149,6 +169,9 @@ def model_from_config(name: str, cfg: dict, params: float) -> Model:
         kv_heads=c.get("num_key_value_heads") or heads,
         head_dim=head_dim,
         mla_dim=mla,
+        sliding_layers=sliding,
+        window=(c.get("sliding_window") or 0) if sliding else 0,
+        published_bytes=published_bytes,
     )
 
 
@@ -177,6 +200,13 @@ def load_model(ref: str, params: float | None = None, revision: str = "main") ->
         params = (info.get("safetensors") or {}).get("total")
         if not params:
             raise SystemExit(f"{ref}: no safetensors parameter count published; pass --params")
+    published = None
+    try:
+        files = _get_json(f"{HF}/api/models/{ref}/tree/{revision}", token)
+        published = sum(f["size"] for f in files if f.get("type") == "file" and f["path"].endswith(".safetensors"))
+        published = float(published) or None
+    except (urllib.error.HTTPError, KeyError, TypeError):
+        pass
     try:
         cfg = _get_json(f"{HF}/{ref}/resolve/{revision}/config.json", token)
     except urllib.error.HTTPError as e:
@@ -184,13 +214,13 @@ def load_model(ref: str, params: float | None = None, revision: str = "main") ->
             if (shape := known_shape(ref)) is not None:
                 print(f"note: {ref} is gated; using its published shape (set HF_TOKEN to read config.json)",
                       file=sys.stderr)
-                return model_from_config(ref, shape, float(params))
+                return model_from_config(ref, shape, float(params), published)
             raise SystemExit(
                 f"{ref} is gated: accept its license on huggingface.co and set HF_TOKEN, "
                 "or download config.json and pass its path with --params"
             ) from e
         raise
-    return model_from_config(ref, cfg, float(params))
+    return model_from_config(ref, cfg, float(params), published)
 
 
 @dataclass(frozen=True)
@@ -231,10 +261,10 @@ def plan(
     if context <= 0 or gpus <= 0:
         raise ValueError("context and gpus must be positive")
     usable = gpus * gpu_gb * utilization
-    weights = m.params * BYTES[weights_dtype] / GB
+    weights = m.weight_bytes(weights_dtype) / GB
     reserve = gpus * reserve_gb_per_gpu
     budget = usable - weights - reserve
-    per_user = m.kv_bytes_per_token(kv_dtype) * context / GB
+    per_user = m.kv_bytes(context, kv_dtype) / GB
     users = max(0, math.floor(budget / per_user)) if budget > 0 else 0
     return Plan(gpus, usable, weights, reserve, budget, users)
 
@@ -257,7 +287,7 @@ def speed(
     """
     if users <= 0:
         return Speed(0, 0.0, 0.0)
-    bytes_per_step = m.params * BYTES[weights_dtype] + users * context * m.kv_bytes_per_token(kv_dtype)
+    bytes_per_step = m.weight_bytes(weights_dtype) + users * m.kv_bytes(context, kv_dtype)
     step_s = bytes_per_step / (gpus * bandwidth_tbs * 1e12 * efficiency)
     return Speed(users, 1 / step_s, users / step_s)
 
@@ -300,7 +330,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--users", type=int, help="concurrent conversations you need; picks the smallest GPU count")
     p.add_argument("--gpu", choices=GPUS, default="H100-80GB")
     p.add_argument("--gpu-gb", type=float, help="custom card memory in GB (overrides --gpu memory)")
-    p.add_argument("--weights", choices=BYTES, default="bf16", help="weight precision")
+    p.add_argument("--weights", choices=[*BYTES, "published"], default="bf16",
+                   help="weight precision; 'published' = the checkpoint's real size as shipped on Hugging Face")
     p.add_argument("--kv", choices=BYTES, default="bf16", help="KV cache precision")
     p.add_argument("--utilization", type=float, default=0.90, help="share of GPU memory the engine may use")
     p.add_argument("--reserve-gb", type=float, default=2.0, help="per-GPU reserve for activations etc.")
@@ -333,7 +364,9 @@ def main(argv: list[str] | None = None) -> int:
     per_gpu_hour = a.price or (offer.per_gpu_hour if offer else None)
 
     plans = [plan(m, n, gpu_gb, a.context, a.weights, a.kv, a.utilization, a.reserve_gb) for n in TP_SIZES]
-    per_user_gb = m.kv_bytes_per_token(a.kv) * a.context / GB
+    if a.weights == "published" and not m.published_bytes:
+        p.error("--weights published needs a Hugging Face model id (the size comes from its file list)")
+    per_user_gb = m.kv_bytes(a.context, a.kv) / GB
     fit = smallest_fit(plans, a.users) if a.users else None
 
     rows = []
@@ -357,6 +390,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if (fit or not a.users) else 2
 
     attn = f"MLA {m.mla_dim}" if m.mla_dim else f"{m.kv_heads} KV heads x {m.head_dim}"
+    if m.sliding_layers:
+        attn += f", {m.sliding_layers} layers see only the last {m.window:,} tokens"
     print(f"{m.name}: {_fmt(m.params)} params, {m.layers} layers, {attn}")
     print(f"weights {a.weights}: {plans[0].weights_gb:.1f} GB   "
           f"KV cache {a.kv}: {per_user_gb:.2f} GB per {a.context:,}-token conversation")

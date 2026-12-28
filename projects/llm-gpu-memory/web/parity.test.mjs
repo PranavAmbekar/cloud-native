@@ -13,8 +13,8 @@ function close(a, b, path) {
 
 for (const c of cases) {
   test(`${c.model} ${JSON.stringify(c.options)}`, () => {
-    const m = modelFromConfig(c.model, c.config, c.params);
-    for (const k of ["layers", "kv_heads", "head_dim", "mla_dim"]) assert.equal(m[k], c.expected.model[k], k);
+    const m = modelFromConfig(c.model, c.config, c.params, c.published);
+    for (const k of ["layers", "kv_heads", "head_dim", "mla_dim", "sliding_layers", "window", "published_bytes"]) assert.equal(m[k], c.expected.model[k], k);
     const r = analyse(m, c.options);
     close(r.kv_gb_per_conversation, c.expected.kv_gb_per_conversation, "kv_gb");
     assert.equal(r.recommended_gpus, c.expected.recommended_gpus);

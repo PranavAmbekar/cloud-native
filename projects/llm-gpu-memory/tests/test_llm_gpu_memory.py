@@ -158,3 +158,26 @@ def test_cli_api_comparison(capsys):
 def test_custom_gpu_size_hides_speed(capsys):
     g.main([str(CONFIGS / "qwen2.5-7b.json"), "--params", "7.62e9", "--gpu-gb", "32", "--price", "1.0"])
     assert "no verified bandwidth" in capsys.readouterr().out
+
+
+def test_sliding_window_layers_cap_their_cache():
+    # gpt-oss-120b: 18 of 36 layers attend only to the last 128 tokens (real config.json)
+    m = g.model_from_config("gpt-oss-120b", cfg("gpt-oss-120b"), 116.8e9)
+    assert (m.layers, m.sliding_layers, m.window) == (36, 18, 128)
+    per_layer_token = 2 * 8 * 64 * 2
+    assert m.kv_bytes(8192) == per_layer_token * (18 * 8192 + 18 * 128)
+    assert m.kv_bytes(100) == m.kv_bytes_per_token() * 100  # shorter than the window: every layer counts
+    assert m.kv_bytes(8192) < 0.51 * m.kv_bytes_per_token() * 8192
+
+
+def test_qwen_sliding_window_value_alone_is_ignored():
+    c = {**cfg("qwen2.5-7b"), "sliding_window": 4096}
+    assert g.model_from_config("qwen", c, 7.62e9).sliding_layers == 0
+
+
+def test_published_weights_use_the_shipped_size():
+    m = g.model_from_config("gpt-oss-120b", cfg("gpt-oss-120b"), 116.8e9, published_bytes=65.25e9)
+    assert g.plan(m, 1, 80, 8192, weights_dtype="published").weights_gb == 65.25
+    assert g.plan(m, 1, 80, 8192, weights_dtype="bf16").weights_gb == 116.8e9 * 2 / 1e9
+    with pytest.raises(ValueError):
+        g.model_from_config("x", cfg("qwen2.5-7b"), 7.62e9).weight_bytes("published")

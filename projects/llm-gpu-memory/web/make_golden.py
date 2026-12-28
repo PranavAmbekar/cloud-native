@@ -16,7 +16,10 @@ MODELS = {
     "qwen2.5-7b": (json.loads((CONFIGS / "qwen2.5-7b.json").read_text()), 7.62e9),
     "deepseek-v3": (json.loads((CONFIGS / "deepseek-v3.json").read_text()), 684.5e9),
     "llama-3.1-70b": (g.KNOWN_SHAPES["llama-3.1-70b"], 70.55e9),
+    "gpt-oss-120b": (json.loads((CONFIGS / "gpt-oss-120b.json").read_text()), 116.83e9),
 }
+# Checkpoint sizes as shipped (sum of safetensors files on Hugging Face), for --weights published.
+PUBLISHED = {"gpt-oss-120b": 65.25e9, "deepseek-v3": 688.6e9}
 # (model, CLI flags, matching options for calc.js analyse())
 CASES = [
     ("qwen2.5-7b", [], {}),
@@ -29,8 +32,23 @@ CASES = [
     ("llama-3.1-70b", ["--gpu", "A100-40GB"], {"gpu": "A100-40GB"}),
     ("deepseek-v3", ["--gpu", "H200", "--weights", "fp8", "--price", "3.5"],
      {"gpu": "H200", "weights": "fp8", "price": 3.5}),
+    ("gpt-oss-120b", ["--users", "100", "--weights", "published"], {"users": 100, "weights": "published"}),
+    ("gpt-oss-120b", ["--context", "64", "--weights", "int4"],
+     {"context": 64, "weights": "int4"}),
+    ("deepseek-v3", ["--gpu", "H200", "--users", "50", "--weights", "published"],
+     {"gpu": "H200", "users": 50, "weights": "published"}),
 ]
 
+real_load = g.load_model
+
+
+def load_with_published(ref, params=None, revision="main"):
+    # Local config files have no Hugging Face file list, so supply the shipped size here.
+    m = real_load(ref, params, revision)
+    return g.Model(**{**m.__dict__, "published_bytes": PUBLISHED.get(Path(ref).stem)})
+
+
+g.load_model = load_with_published
 out = []
 with tempfile.TemporaryDirectory() as d:
     for name, flags, opts in CASES:
@@ -40,7 +58,8 @@ with tempfile.TemporaryDirectory() as d:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             g.main([str(path), "--params", str(params), "--json", *flags])
-        out.append({"model": name, "config": cfg, "params": params, "options": opts,
+        out.append({"model": name, "config": cfg, "params": params, "published": PUBLISHED.get(name),
+                    "options": opts,
                     "expected": json.loads(buf.getvalue())})
 (HERE / "golden.json").write_text(json.dumps(out, indent=1) + "\n")
 print(f"{len(out)} cases")

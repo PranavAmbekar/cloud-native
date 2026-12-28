@@ -80,6 +80,12 @@ Run your own numbers with `--load` (how busy your GPUs really are) and `--price`
 - **Scriptable:** `--json` for pipelines and dashboards. One file, standard
   library only, Python 3.10+.
 
+## What 12 popular open models need
+
+[examples/popular-models.md](examples/popular-models.md): the most-downloaded open models on
+Hugging Face, the GPUs each needs to serve 100 users, their speed and cost. Regenerate with
+`python examples/popular_models.py`.
+
 ## The memory model
 
 For N GPUs running one model with tensor parallelism:
@@ -87,12 +93,13 @@ For N GPUs running one model with tensor parallelism:
 | Term | Formula | Default |
 |---|---|---|
 | usable | N × card GB × utilization | utilization 0.90 (vLLM's `gpu_memory_utilization`) |
-| weights | parameters × bytes per weight | bf16 = 2 bytes; fp8/int8 = 1; int4 = 0.5 |
+| weights | parameters × bytes per weight, or the checkpoint's real size | bf16 = 2 bytes; fp8/int8 = 1; int4 = 0.5; `published` = sum of its safetensors files |
 | reserve | N × per-GPU reserve | 2 GB: activations, CUDA graphs, buffers |
 | KV budget | usable − weights − reserve | |
 | KV per token | layers × 2 × KV heads × head dim × bytes | MLA: layers × (kv_lora_rank + rope dim) × bytes |
-| max users | KV budget ÷ (KV per token × context) | |
-| step time | (weights + users × context × KV per token) ÷ (N × bandwidth × efficiency) | efficiency 0.6 of peak bandwidth |
+| KV per conversation | KV per token ÷ layers × (full layers × context + sliding layers × min(context, window)) | sliding layers from the config's `layer_types` (gpt-oss, Gemma) |
+| max users | KV budget ÷ KV per conversation | |
+| step time | (weights + users × KV per conversation) ÷ (N × bandwidth × efficiency) | efficiency 0.6 of peak bandwidth |
 | tokens/s per user | 1 ÷ step time | |
 | $/1M output tokens | $/hour ÷ (users × tokens/s per user × load × 3600) × 10⁶ | load 1.0 (always full) |
 
@@ -105,7 +112,7 @@ Sizes are decimal GB (10⁹ bytes), the unit GPUs are sold in.
 | `--context` | tokens per conversation (default 8192) |
 | `--users` | concurrent conversations you need; marks the smallest fit |
 | `--gpu` / `--gpu-gb` | L4, A10G, L40S, A100-40GB, A100-80GB, H100-80GB, H200, MI300X, or any size |
-| `--weights` / `--kv` | bf16, fp16, fp8, int8, int4, fp32 |
+| `--weights` / `--kv` | bf16, fp16, fp8, int8, int4, fp32; `--weights published` uses the checkpoint's real size (fp8 DeepSeek, 4-bit gpt-oss) |
 | `--utilization`, `--reserve-gb` | match your engine's settings |
 | `--params` | override the parameter count (required with a local `config.json`) |
 | `--provider`, `--price` | use one provider's listed price, or your own $/GPU-hour |
@@ -151,8 +158,11 @@ yours with `--price`.
   user at full context: the case you must not run out of memory in. Paged KV
   caches (vLLM, SGLang, TensorRT-LLM) fit more users when prompts are shorter.
 - **Prefix caching** shares memory between conversations with a common prefix.
-- **Sliding-window layers** (Gemma, some Mistral models) cache less than the
-  full context; this tool counts them as full layers, so it errs on the safe side.
+- **Sliding windows set only by `sliding_window`** (older Mistral configs) are
+  counted as full layers, since Qwen configs carry the same field switched off.
+  Layers listed as `sliding_attention` in `layer_types` (gpt-oss, Gemma) are capped.
+- **Mixture-of-experts speed:** each step is costed as reading every expert,
+  which is close for a busy batch and pessimistic for a light one.
 - **Activation memory** grows with batch size and chunked-prefill settings;
   raise `--reserve-gb` if you run large prefill batches.
 - **Speed is an upper bound for generation only.** It ignores prompt
