@@ -5,6 +5,9 @@ Point it at any Hugging Face model and get a capacity and cost plan for 1, 2, 4 
 
 Built by [Pranav Ambekar](https://www.linkedin.com/in/pranav-a-a029921b1/) · part of [cloud-native](../../README.md)
 
+**No Python? Use it in your browser:** [pranavambekar.github.io/gpu](https://pranavambekar.github.io/gpu/).
+Same formulas, checked against this tool in CI (`web/`). Settings go into the link, so you can share a result.
+
 ```bash
 pip install "git+https://github.com/PranavAmbekar/cloud-native#subdirectory=projects/llm-gpu-memory"
 

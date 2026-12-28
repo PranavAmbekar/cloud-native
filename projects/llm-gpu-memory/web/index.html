@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM GPU calculator: GPUs, users, speed and cost for any Hugging Face model</title>
+<meta name="description" content="Pick any Hugging Face model: see how many GPUs it needs, how many users it serves, how fast it answers and what it costs per user and per million tokens. Free, in your browser.">
+<style>
+  :root { --bg:#fbfaf8; --fg:#1d1d1b; --mute:#6b6a66; --line:#e4e2dc; --card:#fff; --acc:#1f5fbf; --good:#1e7a46; --bad:#b3261e; --hl:#eef3fb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151513; --fg:#ecebe7; --mute:#a09f9a; --line:#2e2d2a; --card:#1d1c1a; --acc:#7fb0ff; --good:#6fcf97; --bad:#ff8a80; --hl:#1d2738; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.7rem; line-height:1.25; margin: 0 0 6px; }
+  .sub { color: var(--mute); margin: 0 0 24px; }
+  form { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px 16px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  label { display:flex; flex-direction:column; font-size:.82rem; color:var(--mute); gap:4px; }
+  label.wide { grid-column: 1 / -1; }
+  input, select { font: inherit; color: var(--fg); background: var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
+  .row { grid-column: 1 / -1; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  button { font:inherit; font-weight:600; background:var(--acc); color:#fff; border:0; border-radius:6px; padding:9px 18px; cursor:pointer; }
+  @media (prefers-color-scheme: dark) { button { color:#111; } }
+  .presets button { background:transparent; color:var(--acc); border:1px solid var(--line); font-weight:500; padding:4px 10px; font-size:.85rem; }
+  #status { color: var(--mute); font-size:.9rem; }
+  #status.err { color: var(--bad); }
+  #out { margin-top: 24px; }
+  .facts { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap:12px; margin-bottom:16px; }
+  .fact { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .fact b { display:block; font-size:1.35rem; font-variant-numeric: tabular-nums; }
+  .fact span { color:var(--mute); font-size:.82rem; }
+  .verdict { background:var(--hl); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  .verdict.bad { background: transparent; border:1px solid var(--bad); }
+  .tablewrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; }
+  table { border-collapse: collapse; width:100%; font-variant-numeric: tabular-nums; font-size:.92rem; }
+  th, td { padding: 9px 12px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  th { font-size:.78rem; color:var(--mute); font-weight:600; }
+  tr:last-child td { border-bottom:0; }
+  tr.pick td { background: var(--hl); font-weight:600; }
+  .note { color:var(--mute); font-size:.85rem; margin: 10px 2px; }
+  details { margin-top: 28px; }
+  summary { cursor:pointer; font-weight:600; }
+  footer { margin-top: 40px; padding-top: 16px; border-top:1px solid var(--line); color:var(--mute); font-size:.9rem; }
+  a { color: var(--acc); }
+</style>
+</head>
+<body>
+<main>
+  <h1>How many GPUs does your LLM need, and what does it cost?</h1>
+  <p class="sub">Pick any model on Hugging Face. See the GPUs it needs, how many people it can serve at once, how fast it answers, and the cost per user and per million tokens. It runs in your browser: nothing to install, nothing sent anywhere except Hugging Face, to read the model's config.</p>
+
+  <form id="f">
+    <label class="wide">Hugging Face model id
+      <input id="model" list="popular" value="meta-llama/Llama-3.3-70B-Instruct" spellcheck="false" autocomplete="off">
+      <datalist id="popular"></datalist>
+    </label>
+    <div class="row presets" id="presets"></div>
+    <label>GPU <select id="gpu"></select></label>
+    <label>Users at the same time <input id="users" type="number" min="1" placeholder="any" value="32"></label>
+    <label>Tokens per conversation <input id="context" type="number" min="256" step="256" value="8192"></label>
+    <label>Weight precision <select id="weights"></select></label>
+    <label>KV cache precision <select id="kv"></select></label>
+    <label>Price from <select id="provider"><option value="">cheapest listed</option></select></label>
+    <label>Your own $ per GPU-hour <input id="price" type="number" min="0" step="0.01" placeholder="optional"></label>
+    <label>Average load, % <input id="load" type="number" min="1" max="100" value="100"></label>
+    <label>Compare: API $ per 1M output tokens <input id="api" type="number" min="0" step="0.01" placeholder="e.g. 0.32"></label>
+    <div class="row"><button type="submit">Calculate</button><span id="status"></span></div>
+  </form>
+
+  <div id="out"></div>
+
+  <details>
+    <summary>How it works, and what it leaves out</summary>
+    <p><b>Memory.</b> Usable memory is GPUs × card memory × 90% (vLLM's default). Subtract the weights and 2 GB per GPU of working space; what is left holds the KV cache, the memory each conversation needs. Max users = that budget ÷ KV cache per conversation. The model's real shape (layers, KV heads, DeepSeek's compressed cache) comes from its config.json.</p>
+    <p><b>Speed.</b> Generating a token is limited by memory bandwidth: every step reads all the weights plus every active conversation's KV cache. Tokens per second assumes 60% of the card's peak bandwidth. It is an upper bound on steady generation speed; it ignores prompt processing and compute limits.</p>
+    <p><b>Cost.</b> On-demand list prices from AWS, Azure, Google Cloud and Lambda, <span id="checked"></span>. $ per 1M tokens = $ per hour ÷ tokens per hour at the load you set. Real workloads are rarely at 100%.</p>
+    <p><b>Not modelled:</b> prefix caching, speculative decoding, batching overheads, multi-node setups, reserved or spot pricing. Mixture-of-experts models are costed as if every expert is read each step, which is close for a busy batch.</p>
+    <p>Same formulas as the <a href="https://github.com/PranavAmbekar/cloud-native/tree/main/projects/llm-gpu-memory">llm-gpu-memory</a> command-line tool, checked against it in CI.</p>
+  </details>
+
+  <footer>
+    Built by <a href="https://www.linkedin.com/in/pranav-a-a029921b1/">Pranav Ambekar</a> ·
+    <a href="https://github.com/PranavAmbekar/cloud-native/tree/main/projects/llm-gpu-memory">source</a> ·
+    <a href="https://pranavambekar.github.io">more writing</a>.
+    Spot a wrong number? Tell me on LinkedIn.
+  </footer>
+</main>
+
+<script type="module">
+import { DATA } from "./data.js";
+import { modelFromConfig, knownShape, analyse } from "./calc.js";
+
+const $ = (id) => document.getElementById(id);
+const POPULAR = [
+  ["Llama 3.3 70B", "meta-llama/Llama-3.3-70B-Instruct"],
+  ["Llama 3.1 8B", "meta-llama/Llama-3.1-8B-Instruct"],
+  ["Qwen2.5 7B", "Qwen/Qwen2.5-7B-Instruct"],
+  ["Qwen2.5 72B", "Qwen/Qwen2.5-72B-Instruct"],
+  ["Mistral 7B", "mistralai/Mistral-7B-Instruct-v0.3"],
+  ["DeepSeek V3", "deepseek-ai/DeepSeek-V3"],
+];
+for (const [label, id] of POPULAR) {
+  $("popular").insertAdjacentHTML("beforeend", `<option value="${id}">`);
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = label;
+  b.onclick = () => { $("model").value = id; run(); };
+  $("presets").append(b);
+}
+for (const [g, s] of Object.entries(DATA.gpus))
+  $("gpu").insertAdjacentHTML("beforeend", `<option value="${g}">${g} (${s.memory_gb} GB)</option>`);
+for (const d of Object.keys(DATA.bytes)) {
+  $("weights").insertAdjacentHTML("beforeend", `<option>${d}</option>`);
+  $("kv").insertAdjacentHTML("beforeend", `<option>${d}</option>`);
+}
+for (const p of [...new Set(DATA.prices.map((o) => o.provider))].sort())
+  $("provider").insertAdjacentHTML("beforeend", `<option>${p}</option>`);
+$("gpu").value = "H100-80GB"; $("weights").value = "bf16"; $("kv").value = "bf16";
+$("checked").textContent = `checked ${DATA.pricesChecked}`;
+
+// Settings live in the URL so a result can be shared as a link.
+const FIELDS = ["model", "gpu", "users", "context", "weights", "kv", "provider", "price", "load", "api"];
+const q = new URLSearchParams(location.search);
+for (const f of FIELDS) if (q.has(f)) $(f).value = q.get(f);
+
+const cache = new Map();
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
+  return r.json();
+}
+async function loadModel(ref) {
+  if (cache.has(ref)) return cache.get(ref);
+  const HF = "https://huggingface.co";
+  let info;
+  try { info = await getJSON(`${HF}/api/models/${ref}`); }
+  catch (e) { throw new Error(`Hugging Face has no model "${ref}" (${e.message}). Check the id, e.g. Qwen/Qwen2.5-7B-Instruct.`); }
+  const params = info.safetensors && info.safetensors.total;
+  if (!params) throw new Error(`${ref} does not publish a parameter count, so its size can't be worked out.`);
+  let cfg, note = "";
+  try { cfg = await getJSON(`${HF}/${ref}/resolve/main/config.json`); }
+  catch (e) {
+    cfg = knownShape(ref);
+    if (!cfg) throw new Error(`${ref} is gated: its config can only be read after accepting its license. Try a non-gated copy of the same model.`);
+    note = "This model is gated, so its published shape was used.";
+  }
+  const m = { ...modelFromConfig(ref, cfg, params), note };
+  cache.set(ref, m);
+  return m;
+}
+
+const money = (x) => x == null ? "–" : x >= 100 ? `$${Math.round(x).toLocaleString("en-US")}` : `$${x.toFixed(2)}`;
+const big = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : `${Math.round(n / 1e6)}M`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+async function run() {
+  const ref = $("model").value.trim();
+  if (!ref) return;
+  const opts = {
+    gpu: $("gpu").value, context: +$("context").value || 8192,
+    users: +$("users").value || null, weights: $("weights").value, kv: $("kv").value,
+    provider: $("provider").value || null, price: +$("price").value || null,
+    load: Math.min(100, Math.max(1, +$("load").value || 100)) / 100,
+  };
+  const api = +$("api").value || null;
+  const params = new URLSearchParams();
+  for (const f of FIELDS) if ($(f).value) params.set(f, $(f).value);
+  history.replaceState(null, "", `?${params}`);
+
+  $("status").className = ""; $("status").textContent = "Reading the model from Hugging Face…";
+  let m;
+  try { m = await loadModel(ref); }
+  catch (e) { $("status").className = "err"; $("status").textContent = e.message; $("out").innerHTML = ""; return; }
+  $("status").textContent = m.note;
+
+  const r = analyse(m, opts);
+  const w = r.rows[0].weights_gb;
+  const fit = r.rows.find((x) => x.gpus === r.recommended_gpus);
+  const attn = m.mla_dim ? `compressed KV cache (${m.mla_dim} wide)` : `${m.kv_heads} KV heads`;
+  const offer = r.offer ? `${r.offer.provider} ${r.offer.instance}, ${r.offer.region}` : "your price";
+
+  let verdict = "";
+  if (opts.users) {
+    if (!fit) {
+      verdict = `<div class="verdict bad"><b>${opts.users} users don't fit on 8 × ${opts.gpu}.</b> Try 8-bit or 4-bit weights, an fp8 KV cache, shorter conversations, a bigger GPU, or several copies of the model behind a load balancer.</div>`;
+    } else {
+      const c = fit.cost, s = fit.speed;
+      let line = `<b>${opts.users} users × ${opts.context.toLocaleString("en-US")} tokens need ${fit.gpus} × ${opts.gpu}.</b>`;
+      if (s) line += ` Each user gets about ${Math.round(s.tokens_per_s_per_user)} tokens a second.`;
+      if (c) line += ` That's ${money(c.usd_per_hour)} an hour, ${money(c.usd_per_month)} a month, ${money(c.usd_per_user_month)} per user per month.`;
+      if (c && c.usd_per_million_tokens && api) {
+        const ratio = c.usd_per_million_tokens / api;
+        line += ` <br>Self-hosted: ${money(c.usd_per_million_tokens)} per 1M output tokens against ${money(api)} for the API, <b>${Math.max(ratio, 1 / ratio).toFixed(1)}× ${ratio < 1 ? "cheaper" : "more expensive"}</b> at ${Math.round(opts.load * 100)}% load.`;
+      }
+      verdict = `<div class="verdict">${line}</div>`;
+    }
+  }
+
+  const rows = r.rows.map((x) => `<tr class="${x === fit ? "pick" : ""}">
+    <td>${x.gpus} × ${opts.gpu}</td>
+    <td>${x.kv_budget_gb > 0 ? x.kv_budget_gb.toFixed(1) + " GB" : "doesn't fit"}</td>
+    <td>${x.max_users.toLocaleString("en-US")}</td>
+    <td>${x.users_priced ? x.users_priced.toLocaleString("en-US") : "–"}</td>
+    <td>${x.speed ? Math.round(x.speed.tokens_per_s_per_user) : "–"}</td>
+    <td>${x.cost ? money(x.cost.usd_per_hour) : "–"}</td>
+    <td>${x.cost ? money(x.cost.usd_per_user_month) : "–"}</td>
+    <td>${x.cost ? money(x.cost.usd_per_million_tokens) : "–"}</td></tr>`).join("");
+
+  $("out").innerHTML = `
+    <div class="facts">
+      <div class="fact"><b>${big(m.params)}</b><span>parameters · ${m.layers} layers · ${attn}</span></div>
+      <div class="fact"><b>${w.toFixed(1)} GB</b><span>weights in ${opts.weights}</span></div>
+      <div class="fact"><b>${r.kv_gb_per_conversation.toFixed(2)} GB</b><span>KV cache per ${opts.context.toLocaleString("en-US")}-token conversation (${opts.kv})</span></div>
+      <div class="fact"><b>${r.usd_per_gpu_hour ? money(r.usd_per_gpu_hour) : "–"}</b><span>per GPU-hour · ${r.usd_per_gpu_hour ? esc(offer) : "no listed price for this GPU"}</span></div>
+    </div>
+    ${verdict}
+    <div class="tablewrap"><table>
+      <tr><th>GPUs</th><th>Memory left for users</th><th>Max users</th><th>Priced for</th><th>Tokens/s per user</th><th>$ per hour</th><th>$ per user per month</th><th>$ per 1M tokens</th></tr>
+      ${rows}
+    </table></div>
+    <p class="note">Speed and cost are for the "priced for" users, each at a full ${opts.context.toLocaleString("en-US")}-token conversation. $ per 1M tokens assumes ${Math.round(opts.load * 100)}% load.${r.bandwidth_tbs ? "" : ` No verified memory bandwidth for ${opts.gpu}, so speed and $ per token aren't shown.`}</p>`;
+}
+
+$("f").addEventListener("submit", (e) => { e.preventDefault(); run(); });
+run();
+</script>
+</body>
+</html>
