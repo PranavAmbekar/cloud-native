@@ -122,6 +122,10 @@ power (NVIDIA spec pages): GPUs only, no CPU, network or cooling.
 MI300X, RTX 5090, M5 Max) across 5 workloads, with devices needed, speed per user, cost per
 user and energy per 1M tokens. Regenerate it with `python examples/hardware_cheatsheet.py`.
 
+More generated tables, each reproducible with the script next to it:
+[which open models run on your own machine](examples/own-machine.md) (RTX and Mac, one user) and
+[how much electricity one answer uses](examples/energy-per-answer.md) (by model, batch and load).
+
 ## What 12 popular open models need
 
 [examples/popular-models.md](examples/popular-models.md): the most-downloaded open models on
