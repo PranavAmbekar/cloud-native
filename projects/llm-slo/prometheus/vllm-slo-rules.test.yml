@@ -1,0 +1,59 @@
+# promtool test rules vllm-slo-rules.test.yml
+# Three models, 120 requests a minute each, for 3 hours:
+#   slow  50% of requests miss the 2.5 s first-token target: both page alerts and the ticket fire
+#   drift 2% miss it: twice the 1% budget, a ticket only
+#   ok    0.8% miss it: within budget, silent
+rule_files: [vllm-slo-rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'vllm:time_to_first_token_seconds_bucket{model_name="slow", le="2.5"}'
+        values: '0+60x180'
+      - series: 'vllm:time_to_first_token_seconds_count{model_name="slow"}'
+        values: '0+120x180'
+      - series: 'vllm:time_to_first_token_seconds_bucket{model_name="drift", le="2.5"}'
+        values: '0+117.6x180'
+      - series: 'vllm:time_to_first_token_seconds_count{model_name="drift"}'
+        values: '0+120x180'
+      - series: 'vllm:time_to_first_token_seconds_bucket{model_name="ok", le="2.5"}'
+        values: '0+119.04x180'
+      - series: 'vllm:time_to_first_token_seconds_count{model_name="ok"}'
+        values: '0+120x180'
+      # every model types fast enough: no TPOT alerts
+      - series: 'vllm:request_time_per_output_token_seconds_bucket{model_name="slow", le="0.1"}'
+        values: '0+120x180'
+      - series: 'vllm:request_time_per_output_token_seconds_count{model_name="slow"}'
+        values: '0+120x180'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: LLMTTFTBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: LLMTTFTBudgetBurnFast
+        exp_alerts:
+          - exp_labels: {severity: page, slo: ttft, model_name: slow}
+            exp_annotations:
+              summary: "slow: time to first token is burning its error budget 14.4x too fast"
+              description: "50% of requests over the last 1h missed 2.5 s (budget 1.00%)."
+      - eval_time: 2h
+        alertname: LLMTTFTBudgetBurnSlow
+        exp_alerts:
+          - exp_labels: {severity: page, slo: ttft, model_name: slow}
+            exp_annotations:
+              summary: "slow: time to first token is burning its error budget 6x too fast"
+              description: "50% of requests over the last 6h missed 2.5 s (budget 1.00%)."
+      - eval_time: 2h
+        alertname: LLMTTFTBudgetBurnDrift
+        exp_alerts:
+          - exp_labels: {severity: ticket, slo: ttft, model_name: drift}
+            exp_annotations:
+              summary: "drift: time to first token is using its error budget faster than it lasts"
+              description: "2% of requests over the last 3d missed 2.5 s (budget 1.00%)."
+          - exp_labels: {severity: ticket, slo: ttft, model_name: slow}
+            exp_annotations:
+              summary: "slow: time to first token is using its error budget faster than it lasts"
+              description: "50% of requests over the last 3d missed 2.5 s (budget 1.00%)."
+      - eval_time: 2h
+        alertname: LLMTPOTBudgetBurnFast
+        exp_alerts: []

@@ -177,3 +177,40 @@ def test_cli_open_loop_json_and_gate(mock, capsys):
     assert out["mode"] == "open" and out["max_rate_within_slo"] == 10
     assert [lvl["rate"] for lvl in out["levels"]] == [5, 10]
     assert s.main([*args, "--require", "20"]) == 2
+
+
+def test_le_matcher_covers_python_and_prometheus3_label_forms():
+    assert s.le_matcher(1.0) == "1|1.0"  # prometheus_client writes "1.0"; Prometheus 3 stores "1"
+    assert s.le_matcher(2.5) == "2.5"
+    assert s.le_matcher(0.1) == "0.1"
+
+
+def test_rules_reject_targets_off_the_vllm_buckets():
+    with pytest.raises(ValueError, match="nearby: 0.5, 0.75, 1, 2.5, 5, 7.5"):
+        s.slo_rules(2.0, 0.1, 0.99)
+    with pytest.raises(ValueError, match="--tpot"):
+        s.slo_rules(2.5, 0.09, 0.99)
+    with pytest.raises(ValueError, match="objective"):
+        s.slo_rules(2.5, 0.1, 99)
+
+
+def test_rules_thresholds_and_selector():
+    text = s.slo_rules(1.0, 0.05, 0.995, selector='namespace="llm"', label="service")
+    assert 'vllm:time_to_first_token_seconds_bucket{namespace="llm",le=~"1|1.0"}[1h]' in text
+    assert 'vllm:request_time_per_output_token_seconds_count{namespace="llm"}[5m]' in text
+    assert "sum by (service)" in text and "$labels.service" in text
+    assert "> 0.072" in text  # 14.4 x 0.5% budget
+    assert "> 0.03\n" in text  # 6 x 0.5%
+    assert text.count("- alert:") == 6 and text.count("- record:") == 10
+
+
+def test_committed_rules_match_the_generator():
+    committed = (Path(__file__).resolve().parents[1] / "prometheus" / "vllm-slo-rules.yml").read_text()
+    assert committed == s.slo_rules(2.5, 0.1, 0.99)
+
+
+def test_cli_rules(capsys):
+    assert s.main(["rules", "--ttft", "5", "--tpot", "0.2"]) == 0
+    assert 'le=~"5|5.0"' in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        s.main(["rules", "--ttft", "3"])

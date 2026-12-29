@@ -40,3 +40,26 @@ jobs:
           python -c "import json; d = json.load(open('gate.json')); assert d['max_users_within_slo'] == 8, d"
           llm-slo sweep http://127.0.0.1:8000/v1 --model mock --rates 5,10 --seconds-per-level 3 \
             --max-tokens 16 --slo-ttft 0.5 --slo-tpot 0.05 --require 10
+
+  prometheus-rules:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/llm-slo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Committed rules match the generator
+        run: |
+          python llm_slo.py rules > prometheus/vllm-slo-rules.yml
+          git diff --exit-code -- prometheus/
+      - name: promtool check and unit-test the alerts
+        run: |
+          docker run --rm -v "$PWD/prometheus:/p" -w /p --entrypoint promtool \
+            prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0 \
+            check rules vllm-slo-rules.yml
+          docker run --rm -v "$PWD/prometheus:/p" -w /p --entrypoint promtool \
+            prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0 \
+            test rules vllm-slo-rules.test.yml

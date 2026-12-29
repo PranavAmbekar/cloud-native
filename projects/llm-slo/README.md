@@ -76,6 +76,33 @@ Exits 2 if 16 users don't fit the SLO, so a new model, quantization or engine fl
 makes things slower fails the pipeline instead of the launch. `--json` gives every number
 for your own checks.
 
+## Alert on the SLO in production (vLLM + Prometheus)
+
+A load test tells you the limit before launch. In production you need to know when you're
+spending the latency budget too fast. `llm-slo rules` writes Prometheus recording and alert
+rules for vLLM's own histograms:
+
+```bash
+llm-slo rules --ttft 2.5 --tpot 0.1 --objective 0.99 > vllm-slo-rules.yml
+```
+
+- **SLOs:** 99% of requests get the first token within 2.5 s
+  (`vllm:time_to_first_token_seconds`), and 99% generate at 0.1 s per token or faster
+  (`vllm:request_time_per_output_token_seconds`), per `model_name`.
+- **Alerts:** multiwindow burn rates from the Google SRE workbook. Page when the 1% budget
+  burns 14.4x too fast (1 h and 5 min windows) or 6x (6 h and 30 min); open a ticket when
+  it burns faster than it lasts (3 days and 6 h). The long window proves it's real; the short
+  one clears the alert as soon as it stops.
+- **Targets must be bucket boundaries** of vLLM's histograms, or the share of fast requests
+  can't be counted exactly. It refuses others and lists the nearby boundaries.
+- **Prometheus 3 rewrites `le="1.0"` to `le="1"`**, so the rules match both forms.
+
+[`prometheus/vllm-slo-rules.yml`](prometheus/vllm-slo-rules.yml) is the default output.
+[`prometheus/vllm-slo-rules.test.yml`](prometheus/vllm-slo-rules.test.yml) unit-tests every alert with
+`promtool test rules`: a model with 50% slow requests pages, one at 2% opens a ticket, one at
+0.8% stays quiet. CI runs it on Prometheus 3.14. Add `--selector 'namespace="llm"'` to scope it,
+and `--by` to alert per another label.
+
 ## Try it without a GPU
 
 ```bash
@@ -103,6 +130,7 @@ what the tests and CI run against.
 | `--api-key-env` | environment variable holding the API key (default `OPENAI_API_KEY`); keys are never taken as flags |
 | `--warmup` | requests sent first and not counted (default 2) |
 | `--json` | machine-readable output |
+| `rules --ttft --tpot --objective --selector --by` | Prometheus SLO rules for vLLM (see above) |
 
 ## Why another load tester
 
@@ -126,6 +154,10 @@ and the hardware; this one measures them on the real engine.
 - **TPOT per chunk.** If a server sends several tokens per chunk and no `usage`, token
   counts and TPOT are approximate.
 - **No cost or quality.** It measures speed only. Check answers separately.
+- **The alert rules cover latency only, for vLLM's metric names.** Failed requests need your
+  gateway's or ingress's error metrics; other engines (SGLang, TGI) name their histograms
+  differently. The bucket lists come from vLLM's main branch (checked 2026-12-29): re-check
+  them against the version you run.
 
 ## Development
 
