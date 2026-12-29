@@ -38,3 +38,5 @@ jobs:
             echo "expected the 32-user gate to fail"; exit 1
           fi
           python -c "import json; d = json.load(open('gate.json')); assert d['max_users_within_slo'] == 8, d"
+          llm-slo sweep http://127.0.0.1:8000/v1 --model mock --rates 5,10 --seconds-per-level 3 \
+            --max-tokens 16 --slo-ttft 0.5 --slo-tpot 0.05 --require 10

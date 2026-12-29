@@ -103,7 +103,7 @@ is 10%, and by 32 it's gone. Models with many small experts hold out longer: Dee
 
 Active parameters are worked out from `config.json` (expert count, experts per token,
 expert width, MoE layers) and match the model cards: Mixtral 12.9B, Qwen3-30B-A3B 3.3B,
-Qwen3-235B-A22B 22.3B, Kimi K2 32.9B; gpt-oss-120b 5.75B (OpenAI's 5.1B leaves out the
+Qwen3-235B-A22B 22.2B, Kimi K2 32.9B; gpt-oss-120b 5.75B (OpenAI's 5.1B leaves out the
 output embedding) and DeepSeek-V3 40B (the checkpoint includes its extra prediction layer).
 
 ## Laptops, desktops and energy

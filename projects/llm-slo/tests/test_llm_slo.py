@@ -138,3 +138,42 @@ def test_each_run_gets_fresh_prompts_unless_seeded(monkeypatch, mock, capsys):
     runs = [sent[i * 8:(i + 1) * 8] for i in range(4)]
     assert runs[0] != runs[1]  # a rerun must not hit the engine's prefix cache
     assert runs[2] == runs[3]
+
+
+def test_timing_starts_when_the_request_was_due(mock):
+    url = mock()
+    late = s.time.perf_counter() - 0.5  # the request was due half a second ago
+    r = s.stream_request(url, "m", "hi", 4, None, 10, due=late)
+    assert r.ok and r.ttft >= 0.5
+
+
+def test_open_loop_sends_at_the_offered_rate(mock):
+    url = mock(batch=64)
+    def send(i, due):
+        return s.stream_request(url, "m", s.prompt(5, i), 4, None, 10, due=due)
+    results, secs = s.run_open(send, rate=40, requests=80, seed=1)
+    assert len(results) == 80 and all(r.ok for r in results)
+    assert 1.0 < secs < 4.5  # 80 requests at 40/s is about 2 s, plus the last answers
+
+
+def test_open_loop_past_capacity_queues(mock):
+    # batch 2, ~16 tokens x ~7 ms: about 9 answers/s at most. 4/s is fine; 30/s queues without limit.
+    url = mock(batch=2)
+    def send(i, due):
+        return s.stream_request(url, "m", s.prompt(5, i), 16, None, 30, due=due)
+    levels = s.sweep_open(send, [4, 30], 3, slo_ttft=0.3, slo_tpot=0.05, max_errors=0, seed=3)
+    assert levels[0].passed and not levels[1].passed
+    assert levels[1].ttft_p95 > 5 * levels[0].ttft_p95
+    assert levels[1].achieved_rate < 15  # the server can't keep up with what was offered
+    assert s.best(levels).rate == 4
+
+
+def test_cli_open_loop_json_and_gate(mock, capsys):
+    url = mock(batch=64)
+    args = ["sweep", url, "--model", "m", "--rates", "5,10", "--seconds-per-level", "2", "--max-tokens", "4",
+            "--warmup", "0", "--slo-ttft", "1", "--json"]
+    assert s.main([*args, "--require", "10"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["mode"] == "open" and out["max_rate_within_slo"] == 10
+    assert [lvl["rate"] for lvl in out["levels"]] == [5, 10]
+    assert s.main([*args, "--require", "20"]) == 2

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-slo"
-version = "0.1.0"
+version = "0.2.0"
 description = "How many users your LLM endpoint serves within its latency SLO: TTFT, TPOT, goodput, CI gate"
 readme = "README.md"
 requires-python = ">=3.10"

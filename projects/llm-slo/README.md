@@ -51,6 +51,21 @@ answer is the highest level that passed with every level below it passing too.
 Token counts come from the server's `usage` when it sends one, otherwise from the number
 of streamed chunks.
 
+## Closed loop flatters your server: test with random arrivals too
+
+By default each simulated user sends the next request when the last one ends (closed loop).
+When the server slows down, those users slow down with it, so the queue never builds. Real
+users don't wait for each other. `--rates` sends requests at random (Poisson) arrival times
+instead, and times each one from when it was due:
+
+```bash
+llm-slo sweep http://127.0.0.1:11434/v1 --model qwen2.5:0.5b --rates 0.2,0.3,0.4,0.5 --seconds-per-level 90
+```
+
+On the same laptop setup, the closed-loop test completed 0.63 requests a second with a p95
+first-token wait of 2-2.5 s. Random arrivals at only 0.5 a second waited **25 s** at p95
+([both runs](examples/open-vs-closed-loop.md)). Size for the open-loop number.
+
 ## Use it as a CI gate
 
 ```bash
@@ -77,9 +92,10 @@ what the tests and CI run against.
 | Flag | Meaning |
 |---|---|
 | `--concurrency` | users to try, e.g. `1,2,4,8,16,32` (default) |
+| `--rates`, `--seconds-per-level` | open loop instead: requests per second to offer, each for 60 s by default |
 | `--slo-ttft`, `--slo-tpot` | p95 targets in seconds (defaults 2 and 0.1) |
 | `--max-errors` | share of failed requests allowed per level (default 0.01) |
-| `--require N` | exit 2 unless N users pass |
+| `--require N` | exit 2 unless N users (or N requests/s with `--rates`) pass |
 | `--prompt-words`, `--max-tokens` | request shape: 200 words in (about 260 tokens), 128 tokens out |
 | `--requests-per-user` | requests per level = users × this (default 4, at least 8) |
 | `--no-stop` | keep going after two failing levels in a row |
@@ -101,8 +117,8 @@ and the hardware; this one measures them on the real engine.
 
 ## What it does not do
 
-- **Closed-loop load only.** Each user sends the next request as soon as the last one ends.
-  Real traffic arrives at random (open loop) and is burstier, so queues can form earlier.
+- **Steady arrival rates only.** Open-loop mode is Poisson at a fixed rate per level; real
+  traffic also has daily peaks and spikes. Test at your peak rate, not your average.
 - **Synthetic prompts.** Random words, one size per run. Real chats vary in length, and
   shared system prompts make prefix caching help more than it does here.
 - **One client machine.** At very high concurrency the client itself can become the

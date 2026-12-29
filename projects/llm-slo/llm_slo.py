@@ -4,6 +4,7 @@
     llm-slo sweep http://localhost:8000/v1 --model Qwen/Qwen2.5-7B-Instruct
     llm-slo sweep http://localhost:11434/v1 --model qwen2.5:0.5b --concurrency 1,2,4,8 --slo-ttft 1 --slo-tpot 0.1
     llm-slo sweep $URL --model m --require 16      # exit 2 if 16 users miss the SLO: a CI gate
+    llm-slo sweep $URL --model m --rates 0.5,1,2   # open loop: requests arrive at random, like real traffic
     llm-slo mock --port 8000                       # a fake engine to try it without a GPU
 
 Works with any OpenAI-compatible chat endpoint (vLLM, SGLang, TGI, Ollama, llama.cpp server,
@@ -14,7 +15,13 @@ LM Studio, hosted APIs). For each concurrency level it streams real requests and
     goodput  share of requests that met both SLOs on their own
 
 A level passes when p95 TTFT and p95 TPOT are within the SLO and errors stay under --max-errors.
-The answer is the highest passing concurrency. Standard library only.
+The answer is the highest passing concurrency (or request rate). Standard library only.
+
+Two kinds of load:
+    closed loop (--concurrency)  N users, each sends the next request when the last one ends
+    open loop (--rates)          requests arrive at random (Poisson) at R per second, whether or not
+                                 the server keeps up; timed from when each request was due, so a
+                                 backed-up client can't hide the wait (coordinated omission)
 """
 
 from __future__ import annotations
@@ -33,7 +40,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 WORDS = ("system", "cluster", "latency", "token", "memory", "request", "cache", "budget", "scale", "queue",
          "model", "user", "answer", "network", "storage", "replica", "region", "index", "schema", "metric",
@@ -79,8 +86,8 @@ def _has_text(chunk: dict) -> bool:
 
 
 def stream_request(base_url: str, model: str, text: str, max_tokens: int, api_key: str | None,
-                   timeout: float, clock=time.perf_counter) -> Result:
-    """Send one streaming chat completion and time it."""
+                   timeout: float, clock=time.perf_counter, due: float | None = None) -> Result:
+    """Send one streaming chat completion and time it, from `due` (a clock() value) if given."""
     body = json.dumps({
         "model": model,
         "messages": [{"role": "user", "content": text}],
@@ -94,7 +101,7 @@ def stream_request(base_url: str, model: str, text: str, max_tokens: int, api_ke
                                           "User-Agent": f"llm-slo/{__version__}"})
     if api_key:
         req.add_header("Authorization", f"Bearer {api_key}")
-    start = clock()
+    start = clock() if due is None else due
     first = last = None
     chunks = 0
     usage_tokens = None
@@ -135,7 +142,7 @@ def percentile(xs: list[float], q: float) -> float | None:
 
 @dataclass
 class Level:
-    concurrency: int
+    concurrency: int  # closed loop: users; 0 in open loop
     requests: int
     errors: int
     seconds: float
@@ -148,10 +155,12 @@ class Level:
     goodput: float  # share of requests that met both SLOs individually
     passed: bool
     error_kinds: dict = field(default_factory=dict)
+    rate: float | None = None  # open loop: requests per second offered
+    achieved_rate: float | None = None  # requests per second completed
 
 
 def summarise(concurrency: int, results: list[Result], seconds: float, slo_ttft: float, slo_tpot: float,
-              max_errors: float) -> Level:
+              max_errors: float, rate: float | None = None) -> Level:
     ok = [r for r in results if r.ok]
     ttft = [r.ttft for r in ok]
     tpot = [r.tpot for r in ok if r.tpot is not None]
@@ -171,6 +180,7 @@ def summarise(concurrency: int, results: list[Result], seconds: float, slo_ttft:
         output_tokens_per_s=sum(r.output_tokens for r in ok) / seconds if seconds > 0 else 0.0,
         tokens_per_s_per_user=1 / p50 if p50 else None,
         goodput=good / len(results) if results else 0.0, passed=passed, error_kinds=kinds,
+        rate=rate, achieved_rate=len(ok) / seconds if seconds > 0 else 0.0,
     )
 
 
@@ -197,6 +207,48 @@ def run_level(send, concurrency: int, requests: int) -> tuple[list[Result], floa
     return results, time.perf_counter() - start
 
 
+def run_open(send, rate: float, requests: int, seed: int, max_inflight: int = 256) -> tuple[list[Result], float]:
+    """Send `requests` at random (exponential gaps, mean 1/rate) regardless of how many are in flight.
+    send(i, due) -> Result, where `due` is when the request was scheduled."""
+    rnd = random.Random(seed)
+    results: list[Result] = []
+    lock = threading.Lock()
+
+    def one(i: int, due: float) -> None:
+        r = send(i, due)
+        with lock:
+            results.append(r)
+
+    start = time.perf_counter()
+    due = start
+    with ThreadPoolExecutor(max_inflight) as pool:
+        for i in range(requests):
+            due += rnd.expovariate(rate)
+            wait = due - time.perf_counter()
+            if wait > 0:
+                time.sleep(wait)
+            pool.submit(one, i, due)
+    return results, time.perf_counter() - start
+
+
+def sweep_open(send, rates: list[float], seconds_per_level: float, slo_ttft: float, slo_tpot: float,
+               max_errors: float, stop_after_fail: bool = True, progress=None, seed: int = 0) -> list[Level]:
+    out: list[Level] = []
+    offset = 0
+    for rate in rates:
+        n = max(round(rate * seconds_per_level), 8)
+        base = offset
+        results, secs = run_open(lambda i, due, b=base: send(b + i, due), rate, n, seed + offset)
+        offset += n
+        lvl = summarise(0, results, secs, slo_ttft, slo_tpot, max_errors, rate=rate)
+        out.append(lvl)
+        if progress:
+            progress(lvl)
+        if stop_after_fail and not lvl.passed and len(out) >= 2 and not out[-2].passed:
+            break
+    return out
+
+
 def sweep(send, levels: list[int], requests_per_user: int, slo_ttft: float, slo_tpot: float,
           max_errors: float, stop_after_fail: bool = True, progress=None) -> list[Level]:
     out: list[Level] = []
@@ -218,7 +270,7 @@ def sweep(send, levels: list[int], requests_per_user: int, slo_ttft: float, slo_
 def best(levels: list[Level]) -> Level | None:
     """Highest concurrency that passed, with every lower level passing too."""
     top = None
-    for lvl in sorted(levels, key=lambda x: x.concurrency):
+    for lvl in sorted(levels, key=lambda x: (x.concurrency, x.rate or 0)):
         if not lvl.passed:
             break
         top = lvl
@@ -303,15 +355,21 @@ def _ms(x: float | None) -> str:
     return "-" if x is None else f"{x * 1e3:,.0f}"
 
 
+def _load(x: Level) -> str:
+    return f"{x.rate:g}" if x.rate is not None else str(x.concurrency)
+
+
 def print_table(levels: list[Level], slo_ttft: float, slo_tpot: float) -> None:
-    print(f"{'users':>6}{'reqs':>6}{'err':>5}{'TTFT p50':>10}{'TTFT p95':>10}{'TPOT p50':>10}{'TPOT p95':>10}"
-          f"{'tok/s/user':>11}{'tok/s total':>12}{'goodput':>9}  SLO")
+    head = "req/s" if levels and levels[0].rate is not None else "users"
+    print(f"{head:>6}{'reqs':>6}{'err':>5}{'TTFT p50':>10}{'TTFT p95':>10}{'TPOT p50':>10}{'TPOT p95':>10}"
+          f"{'tok/s/user':>11}{'tok/s total':>12}{'done/s':>8}{'goodput':>9}  SLO")
     for x in levels:
-        print(f"{x.concurrency:>6}{x.requests:>6}{x.errors:>5}{_ms(x.ttft_p50):>10}{_ms(x.ttft_p95):>10}"
+        print(f"{_load(x):>6}{x.requests:>6}{x.errors:>5}{_ms(x.ttft_p50):>10}{_ms(x.ttft_p95):>10}"
               f"{_ms(x.tpot_p50):>10}{_ms(x.tpot_p95):>10}"
               f"{(f'{x.tokens_per_s_per_user:.0f}' if x.tokens_per_s_per_user else '-'):>11}"
-              f"{x.output_tokens_per_s:>12.0f}{x.goodput:>9.0%}  {'pass' if x.passed else 'FAIL'}")
-    print(f"\ntimes in ms. SLO: p95 TTFT <= {slo_ttft * 1e3:,.0f} ms, p95 TPOT <= {slo_tpot * 1e3:,.0f} ms")
+              f"{x.output_tokens_per_s:>12.0f}{(x.achieved_rate or 0):>8.2f}{x.goodput:>9.0%}  {'pass' if x.passed else 'FAIL'}")
+    print(f"\ntimes in ms; done/s = requests completed per second. "
+          f"SLO: p95 TTFT <= {slo_ttft * 1e3:,.0f} ms, p95 TPOT <= {slo_tpot * 1e3:,.0f} ms")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -322,6 +380,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("url", help="OpenAI-compatible base URL, e.g. http://localhost:8000/v1")
     s.add_argument("--model", required=True)
     s.add_argument("--concurrency", default="1,2,4,8,16,32", help="levels to try (default 1,2,4,8,16,32)")
+    s.add_argument("--rates", help="open loop instead: requests per second to offer, e.g. 0.5,1,2")
+    s.add_argument("--seconds-per-level", type=float, default=60,
+                   help="open loop: how long each rate runs (default 60; at least 8 requests)")
     s.add_argument("--requests-per-user", type=int, default=4, help="requests per level = users x this (min 8)")
     s.add_argument("--prompt-words", type=int, default=200, help="words in each synthetic prompt (~1.3 tokens each)")
     s.add_argument("--max-tokens", type=int, default=128, help="output tokens per request")
@@ -329,7 +390,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--slo-tpot", type=float, default=0.1,
                    help="p95 time per output token, seconds (default 0.1 = 10 tokens/s)")
     s.add_argument("--max-errors", type=float, default=0.01, help="error share allowed per level (default 0.01)")
-    s.add_argument("--require", type=int, help="exit 2 unless this many users pass: use as a CI gate")
+    s.add_argument("--require", type=float,
+                   help="exit 2 unless this many users (or req/s with --rates) pass: use as a CI gate")
     s.add_argument("--no-stop", action="store_true", help="run every level, even after two failures")
     s.add_argument("--warmup", type=int, default=2, help="requests sent first and not counted (default 2)")
     s.add_argument("--seed", type=int, help="prompt seed, to repeat a run exactly (default: random per run)")
@@ -358,16 +420,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         levels = sorted({int(x) for x in a.concurrency.split(",") if x.strip()})
+        rates = sorted({float(x) for x in a.rates.split(",") if x.strip()}) if a.rates else []
     except ValueError:
-        p.error("--concurrency takes numbers like 1,2,4,8")
-    if not levels or levels[0] < 1:
-        p.error("--concurrency levels must be 1 or more")
+        p.error("--concurrency takes numbers like 1,2,4,8; --rates like 0.5,1,2")
+    if not levels or levels[0] < 1 or (a.rates and (not rates or rates[0] <= 0)):
+        p.error("--concurrency levels must be 1 or more, and --rates above 0")
     key = os.environ.get(a.api_key_env)
     seed = a.seed if a.seed is not None else random.randrange(10**9)
 
-    def send(i: int) -> Result:
+    def send(i: int, due: float | None = None) -> Result:
         return stream_request(a.url, a.model, prompt(a.prompt_words, seed * 1_000_000 + i), a.max_tokens, key,
-                              a.timeout)
+                              a.timeout, due=due)
 
     for i in range(a.warmup):
         r = send(-1 - i)
@@ -376,17 +439,25 @@ def main(argv: list[str] | None = None) -> int:
 
     def progress(lvl: Level) -> None:
         if not a.json:
-            print(f"  {lvl.concurrency} users: p95 TTFT {_ms(lvl.ttft_p95)} ms, p95 TPOT {_ms(lvl.tpot_p95)} ms, "
+            load = f"{lvl.rate:g} req/s" if lvl.rate is not None else f"{lvl.concurrency} users"
+            print(f"  {load}: p95 TTFT {_ms(lvl.ttft_p95)} ms, p95 TPOT {_ms(lvl.tpot_p95)} ms, "
                   f"{lvl.errors} errors -> {'pass' if lvl.passed else 'FAIL'}", file=sys.stderr, flush=True)
 
-    out = sweep(send, levels, a.requests_per_user, a.slo_ttft, a.slo_tpot, a.max_errors,
-                stop_after_fail=not a.no_stop, progress=progress)
+    if rates:
+        out = sweep_open(send, rates, a.seconds_per_level, a.slo_ttft, a.slo_tpot, a.max_errors,
+                         stop_after_fail=not a.no_stop, progress=progress, seed=seed)
+    else:
+        out = sweep(send, levels, a.requests_per_user, a.slo_ttft, a.slo_tpot, a.max_errors,
+                    stop_after_fail=not a.no_stop, progress=progress)
     top = best(out)
-    ok = a.require is None or (top is not None and top.concurrency >= a.require)
+    reached = (top.rate if rates else top.concurrency) if top else 0
+    ok = a.require is None or reached >= a.require
 
     if a.json:
         print(json.dumps({"url": a.url, "model": a.model, "slo": {"ttft_s": a.slo_ttft, "tpot_s": a.slo_tpot,
-                          "max_errors": a.max_errors}, "seed": seed, "max_users_within_slo": top.concurrency if top else 0,
+                          "max_errors": a.max_errors}, "seed": seed, "mode": "open" if rates else "closed",
+                          "max_users_within_slo": 0 if rates else reached,
+                          "max_rate_within_slo": reached if rates else None,
                           "require": a.require, "passed": ok, "levels": [asdict(x) for x in out]}, indent=2))
         return 0 if ok else 2
 
@@ -394,15 +465,15 @@ def main(argv: list[str] | None = None) -> int:
     print_table(out, a.slo_ttft, a.slo_tpot)
     print()
     if top:
-        print(f"max users within SLO: {top.concurrency} "
-              f"({top.output_tokens_per_s:.0f} output tokens/s in total)")
+        what = f"max rate within SLO: {top.rate:g} req/s" if rates else f"max users within SLO: {top.concurrency}"
+        print(f"{what} ({top.output_tokens_per_s:.0f} output tokens/s in total)")
     else:
         print("no level met the SLO: even one user is too slow, or the endpoint returned errors")
         for x in out:
             if x.error_kinds:
-                print(f"  {x.concurrency} users: " + ", ".join(f"{k} x{v}" for k, v in x.error_kinds.items()))
+                print(f"  {_load(x)}: " + ", ".join(f"{k} x{v}" for k, v in x.error_kinds.items()))
     if a.require is not None:
-        print(f"required {a.require} users: {'pass' if ok else 'FAIL'}")
+        print(f"required {a.require:g} {'req/s' if rates else 'users'}: {'pass' if ok else 'FAIL'}")
     return 0 if ok else 2
 
 
