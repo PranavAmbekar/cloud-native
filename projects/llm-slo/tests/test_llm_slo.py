@@ -157,14 +157,15 @@ def test_open_loop_sends_at_the_offered_rate(mock):
 
 
 def test_open_loop_past_capacity_queues(mock):
-    # batch 2, ~16 tokens x ~7 ms: about 9 answers/s at most. 4/s is fine; 30/s queues without limit.
+    # batch 2, each answer ~16 tokens x ~7 ms + prefill: about 17 answers/s at most.
+    # 4/s is comfortable; 30/s queues without limit.
     url = mock(batch=2)
     def send(i, due):
         return s.stream_request(url, "m", s.prompt(5, i), 16, None, 30, due=due)
     levels = s.sweep_open(send, [4, 30], 3, slo_ttft=0.3, slo_tpot=0.05, max_errors=0, seed=3)
     assert levels[0].passed and not levels[1].passed
     assert levels[1].ttft_p95 > 5 * levels[0].ttft_p95
-    assert levels[1].achieved_rate < 15  # the server can't keep up with what was offered
+    assert levels[1].achieved_rate < 0.8 * 30  # the server can't keep up with what was offered
     assert s.best(levels).rate == 4
 
 
