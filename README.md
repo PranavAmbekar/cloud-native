@@ -6,7 +6,8 @@ By [Pranav Ambekar](https://www.linkedin.com/in/pranav-a-a029921b1/), Site Relia
 
 ## Projects
 
-- [llm-gpu-memory](projects/llm-gpu-memory/): how many GPUs a Hugging Face model needs, and how many concurrent users it can serve on 1, 2, 4 or 8 of them. `pip install` and point it at a model id.
+- [llm-gpu-memory](projects/llm-gpu-memory/): how many GPUs a Hugging Face model needs, how many concurrent users it can serve, how fast, what it costs and how much energy it uses. Data-center GPUs, RTX cards and Macs; mixture-of-experts aware. `pip install` and point it at a model id, or [use it in the browser](https://pranavambekar.github.io/gpu/).
+- [llm-slo](projects/llm-slo/): how many users your LLM endpoint really serves within a latency SLO (time to first token, time per token, p95), measured against any OpenAI-compatible server, with a pass/fail exit code for CI.
 - [commit-to-prod](projects/commit-to-prod/): a complete commit-to-production pipeline. GitHub Actions on self-hosted AWS runners, Terraform, EKS, Argo CD and Argo Rollouts canaries, Prometheus SLO alerts, and zero-downtime releases with automatic rollback. Write-up: [From First Commit to Production With Zero Downtime](blogs/commit-to-production-with-zero-downtime.md)
 
 ## Contents

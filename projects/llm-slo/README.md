@@ -1,0 +1,122 @@
+# llm-slo
+
+**How many users can your LLM endpoint serve before the answers get too slow?**
+Point it at any OpenAI-compatible endpoint. It ramps up concurrent users, streams real
+requests, and tells you the most users that still meet your latency SLO, with an exit code
+you can put in CI.
+
+Built by [Pranav Ambekar](https://www.linkedin.com/in/pranav-a-a029921b1/) · part of [cloud-native](../../README.md)
+
+```bash
+pip install "git+https://github.com/PranavAmbekar/cloud-native#subdirectory=projects/llm-slo"
+
+llm-slo sweep http://127.0.0.1:11434/v1 --model qwen2.5:0.5b --slo-ttft 3 --slo-tpot 0.1
+```
+
+```text
+qwen2.5:0.5b at http://127.0.0.1:11434/v1: 200-word prompts, 128 output tokens
+
+ users  reqs  err  TTFT p50  TTFT p95  TPOT p50  TPOT p95 tok/s/user tok/s total  goodput  SLO
+     1     8    0       482       749        15        18         68          52     100%  pass
+     2     8    0       757       992        26        36         38          60     100%  pass
+     4    16    0     2,059     2,346        43        48         23          67     100%  pass
+     8    32    0     9,773    14,256        62        75         16          55      12%  FAIL
+    16    64    0    26,650    32,254        57        84         18          57       6%  FAIL
+
+times in ms. SLO: p95 TTFT <= 3,000 ms, p95 TPOT <= 100 ms
+
+max users within SLO: 4 (67 output tokens/s in total)
+```
+
+That's a 0.5B model in Ollama on a laptop CPU, set to decode 4 requests at once
+([full run and how to reproduce it](examples/laptop-ollama.md)). From 4 to 16 users the
+total throughput doesn't grow, but the wait before the first word goes from 2.3 s to 32 s.
+A tokens-per-second dashboard would look healthy the whole time.
+
+Works with vLLM, SGLang, TGI, Ollama, llama.cpp's server, LM Studio and hosted APIs: anything
+serving `/v1/chat/completions` with streaming.
+
+## The two numbers that matter
+
+| Metric | What the user feels | Measured as |
+|---|---|---|
+| **TTFT**, time to first token | the blank screen before the answer starts | first streamed content (or reasoning) token − request sent |
+| **TPOT**, time per output token | how fast the answer types itself out | (last token − first token) ÷ (tokens − 1) |
+
+Each level reports p50 and p95 of both, total output tokens per second, errors, and
+**goodput**: the share of requests that met both targets on their own. A level passes when
+p95 TTFT and p95 TPOT are within the SLO and errors stay under `--max-errors` (1%). The
+answer is the highest level that passed with every level below it passing too.
+
+Token counts come from the server's `usage` when it sends one, otherwise from the number
+of streamed chunks.
+
+## Use it as a CI gate
+
+```bash
+llm-slo sweep "$ENDPOINT" --model my-model --concurrency 8,16,32 --require 16
+```
+
+Exits 2 if 16 users don't fit the SLO, so a new model, quantization or engine flag that
+makes things slower fails the pipeline instead of the launch. `--json` gives every number
+for your own checks.
+
+## Try it without a GPU
+
+```bash
+llm-slo mock --port 8000 --batch 8 &
+llm-slo sweep http://127.0.0.1:8000/v1 --model mock --concurrency 1,4,8,16 --slo-ttft 0.5 --slo-tpot 0.05
+```
+
+The mock engine decodes up to `--batch` requests together, with each step getting slower as
+the batch grows, like a memory-bound GPU. Requests beyond the batch wait in a queue. It's
+what the tests and CI run against.
+
+## Options
+
+| Flag | Meaning |
+|---|---|
+| `--concurrency` | users to try, e.g. `1,2,4,8,16,32` (default) |
+| `--slo-ttft`, `--slo-tpot` | p95 targets in seconds (defaults 2 and 0.1) |
+| `--max-errors` | share of failed requests allowed per level (default 0.01) |
+| `--require N` | exit 2 unless N users pass |
+| `--prompt-words`, `--max-tokens` | request shape: 200 words in (about 260 tokens), 128 tokens out |
+| `--requests-per-user` | requests per level = users × this (default 4, at least 8) |
+| `--no-stop` | keep going after two failing levels in a row |
+| `--seed` | repeat a run's prompts exactly (default: random, so the engine's prompt cache can't flatter a rerun) |
+| `--api-key-env` | environment variable holding the API key (default `OPENAI_API_KEY`); keys are never taken as flags |
+| `--warmup` | requests sent first and not counted (default 2) |
+| `--json` | machine-readable output |
+
+## Why another load tester
+
+[GuideLLM](https://github.com/vllm-project/guidellm), NVIDIA's
+[GenAI-Perf](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/perf_analyzer/genai-perf/README.html)
+and vLLM's own benchmark scripts are thorough: many load shapes, datasets, rate modes and
+reports. Use them for deep benchmarking. llm-slo is one file with no dependencies that
+answers the capacity question an SRE asks before a launch, with a pass/fail you can gate on.
+
+It pairs with [llm-gpu-memory](../llm-gpu-memory/): that one predicts users from the model
+and the hardware; this one measures them on the real engine.
+
+## What it does not do
+
+- **Closed-loop load only.** Each user sends the next request as soon as the last one ends.
+  Real traffic arrives at random (open loop) and is burstier, so queues can form earlier.
+- **Synthetic prompts.** Random words, one size per run. Real chats vary in length, and
+  shared system prompts make prefix caching help more than it does here.
+- **One client machine.** At very high concurrency the client itself can become the
+  bottleneck; watch its CPU.
+- **TPOT per chunk.** If a server sends several tokens per chunk and no `usage`, token
+  counts and TPOT are approximate.
+- **No cost or quality.** It measures speed only. Check answers separately.
+
+## Development
+
+```bash
+pip install pytest==9.2.0 ruff==0.17.8
+ruff check . && pytest -q
+```
+
+Built by [Pranav Ambekar](https://www.linkedin.com/in/pranav-a-a029921b1/). Questions or a
+number that looks wrong? Message me on LinkedIn.

@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""llm-slo: how many users can your LLM endpoint serve within its latency SLO?
+
+    llm-slo sweep http://localhost:8000/v1 --model Qwen/Qwen2.5-7B-Instruct
+    llm-slo sweep http://localhost:11434/v1 --model qwen2.5:0.5b --concurrency 1,2,4,8 --slo-ttft 1 --slo-tpot 0.1
+    llm-slo sweep $URL --model m --require 16      # exit 2 if 16 users miss the SLO: a CI gate
+    llm-slo mock --port 8000                       # a fake engine to try it without a GPU
+
+Works with any OpenAI-compatible chat endpoint (vLLM, SGLang, TGI, Ollama, llama.cpp server,
+LM Studio, hosted APIs). For each concurrency level it streams real requests and measures:
+
+    TTFT   time to first token: how long the user stares at a blank screen
+    TPOT   time per output token after the first: how fast the answer types itself out
+    goodput  share of requests that met both SLOs on their own
+
+A level passes when p95 TTFT and p95 TPOT are within the SLO and errors stay under --max-errors.
+The answer is the highest passing concurrency. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import random
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+__version__ = "0.1.0"
+
+WORDS = ("system", "cluster", "latency", "token", "memory", "request", "cache", "budget", "scale", "queue",
+         "model", "user", "answer", "network", "storage", "replica", "region", "index", "schema", "metric",
+         "alert", "graph", "policy", "deploy", "rollback")
+
+
+@dataclass
+class Result:
+    ok: bool
+    ttft: float | None = None  # seconds to the first content token
+    tpot: float | None = None  # seconds per output token after the first
+    latency: float | None = None  # seconds for the whole response
+    output_tokens: int = 0
+    error: str | None = None
+
+
+def prompt(words: int, seed: int) -> str:
+    """A synthetic prompt of `words` words, different per request so prefix caching can't hide the cost.
+    The sweep adds a random per-run seed: a rerun with the same prompts would hit the engine's cache."""
+    rnd = random.Random(seed)
+    body = " ".join(rnd.choice(WORDS) for _ in range(max(words, 1)))
+    return f"Request {seed}. Summarise these notes in a long paragraph: {body}"
+
+
+def parse_sse_line(line: bytes) -> dict | None:
+    """One line of a streamed response: the JSON of a `data:` line, None for anything else or [DONE]."""
+    s = line.decode("utf-8", "replace").strip()
+    if not s.startswith("data:"):
+        return None
+    payload = s[5:].strip()
+    if not payload or payload == "[DONE]":
+        return None
+    return json.loads(payload)
+
+
+def _has_text(chunk: dict) -> bool:
+    for c in chunk.get("choices") or []:
+        d = c.get("delta") or {}
+        # reasoning models stream their thinking first: it is still output the user waits through
+        if d.get("content") or d.get("reasoning_content") or d.get("reasoning"):
+            return True
+    return False
+
+
+def stream_request(base_url: str, model: str, text: str, max_tokens: int, api_key: str | None,
+                   timeout: float, clock=time.perf_counter) -> Result:
+    """Send one streaming chat completion and time it."""
+    body = json.dumps({
+        "model": model,
+        "messages": [{"role": "user", "content": text}],
+        "max_tokens": max_tokens,
+        "temperature": 0,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }).encode()
+    req = urllib.request.Request(f"{base_url.rstrip('/')}/chat/completions", data=body, method="POST",
+                                 headers={"Content-Type": "application/json",
+                                          "User-Agent": f"llm-slo/{__version__}"})
+    if api_key:
+        req.add_header("Authorization", f"Bearer {api_key}")
+    start = clock()
+    first = last = None
+    chunks = 0
+    usage_tokens = None
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            for line in resp:
+                chunk = parse_sse_line(line)
+                if chunk is None:
+                    continue
+                if chunk.get("usage") and chunk["usage"].get("completion_tokens") is not None:
+                    usage_tokens = chunk["usage"]["completion_tokens"]
+                if _has_text(chunk):
+                    now = clock()
+                    first = first if first is not None else now
+                    last = now
+                    chunks += 1
+    except urllib.error.HTTPError as e:
+        return Result(False, error=f"HTTP {e.code}")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        return Result(False, error=type(e).__name__ + (f": {e.reason}" if hasattr(e, "reason") else ""))
+    end = clock()
+    if first is None:
+        return Result(False, latency=end - start, error="no tokens in response")
+    tokens = usage_tokens or chunks
+    tpot = (last - first) / (tokens - 1) if tokens > 1 else None
+    return Result(True, first - start, tpot, end - start, tokens)
+
+
+def percentile(xs: list[float], q: float) -> float | None:
+    """Linear interpolation between closest ranks (numpy's default)."""
+    if not xs:
+        return None
+    s = sorted(xs)
+    k = (len(s) - 1) * q
+    lo, hi = math.floor(k), math.ceil(k)
+    return s[lo] + (s[hi] - s[lo]) * (k - lo)
+
+
+@dataclass
+class Level:
+    concurrency: int
+    requests: int
+    errors: int
+    seconds: float
+    ttft_p50: float | None
+    ttft_p95: float | None
+    tpot_p50: float | None
+    tpot_p95: float | None
+    output_tokens_per_s: float
+    tokens_per_s_per_user: float | None  # 1 / p50 TPOT: the typing speed one user sees
+    goodput: float  # share of requests that met both SLOs individually
+    passed: bool
+    error_kinds: dict = field(default_factory=dict)
+
+
+def summarise(concurrency: int, results: list[Result], seconds: float, slo_ttft: float, slo_tpot: float,
+              max_errors: float) -> Level:
+    ok = [r for r in results if r.ok]
+    ttft = [r.ttft for r in ok]
+    tpot = [r.tpot for r in ok if r.tpot is not None]
+    errors = len(results) - len(ok)
+    kinds: dict[str, int] = {}
+    for r in results:
+        if not r.ok:
+            kinds[r.error or "error"] = kinds.get(r.error or "error", 0) + 1
+    good = sum(1 for r in ok if r.ttft <= slo_ttft and (r.tpot is None or r.tpot <= slo_tpot))
+    t95, p95 = percentile(ttft, 0.95), percentile(tpot, 0.95)
+    p50 = percentile(tpot, 0.5)
+    passed = (bool(ok) and errors / len(results) <= max_errors and t95 <= slo_ttft
+              and (p95 is None or p95 <= slo_tpot))
+    return Level(
+        concurrency=concurrency, requests=len(results), errors=errors, seconds=seconds,
+        ttft_p50=percentile(ttft, 0.5), ttft_p95=t95, tpot_p50=p50, tpot_p95=p95,
+        output_tokens_per_s=sum(r.output_tokens for r in ok) / seconds if seconds > 0 else 0.0,
+        tokens_per_s_per_user=1 / p50 if p50 else None,
+        goodput=good / len(results) if results else 0.0, passed=passed, error_kinds=kinds,
+    )
+
+
+def run_level(send, concurrency: int, requests: int) -> tuple[list[Result], float]:
+    """Keep `concurrency` requests in flight until `requests` have been sent. send(i) -> Result."""
+    lock = threading.Lock()
+    counter = iter(range(requests))
+    results: list[Result] = []
+
+    def worker():
+        while True:
+            with lock:
+                i = next(counter, None)
+            if i is None:
+                return
+            r = send(i)
+            with lock:
+                results.append(r)
+
+    start = time.perf_counter()
+    with ThreadPoolExecutor(concurrency) as pool:
+        for _ in range(concurrency):
+            pool.submit(worker)
+    return results, time.perf_counter() - start
+
+
+def sweep(send, levels: list[int], requests_per_user: int, slo_ttft: float, slo_tpot: float,
+          max_errors: float, stop_after_fail: bool = True, progress=None) -> list[Level]:
+    out: list[Level] = []
+    seed = 0
+    for c in levels:
+        n = max(c * requests_per_user, 8)
+        base = seed
+        results, secs = run_level(lambda i, b=base: send(b + i), c, n)
+        seed += n
+        lvl = summarise(c, results, secs, slo_ttft, slo_tpot, max_errors)
+        out.append(lvl)
+        if progress:
+            progress(lvl)
+        if stop_after_fail and not lvl.passed and len(out) >= 2 and not out[-2].passed:
+            break  # two failures in a row: past the knee
+    return out
+
+
+def best(levels: list[Level]) -> Level | None:
+    """Highest concurrency that passed, with every lower level passing too."""
+    top = None
+    for lvl in sorted(levels, key=lambda x: x.concurrency):
+        if not lvl.passed:
+            break
+        top = lvl
+    return top
+
+
+# ---------- mock engine ----------
+
+class MockEngine:
+    """A fake continuous-batching engine for trying the tool and for tests.
+
+    Up to `batch` requests decode together; each step takes step_ms + per_seq_ms x running
+    requests, like a memory-bandwidth-bound GPU. Requests beyond the batch wait in a queue,
+    which is what makes time to first token blow up past the knee.
+    """
+
+    def __init__(self, batch: int = 8, step_ms: float = 20, per_seq_ms: float = 2, prefill_ms: float = 30,
+                 tokens: int = 64, fail_every: int = 0):
+        self.batch, self.step, self.per_seq = batch, step_ms / 1e3, per_seq_ms / 1e3
+        self.prefill, self.tokens, self.fail_every = prefill_ms / 1e3, tokens, fail_every
+        self.slots = threading.Semaphore(batch)
+        self.lock = threading.Lock()
+        self.running = 0
+        self.seen = 0
+
+    def handler(self):
+        engine = self
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                with engine.lock:
+                    engine.seen += 1
+                    fail = engine.fail_every and engine.seen % engine.fail_every == 0
+                if fail:
+                    self.send_response(503)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                n = min(int(body.get("max_tokens") or engine.tokens), engine.tokens)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                with engine.slots:
+                    with engine.lock:
+                        engine.running += 1
+                    try:
+                        time.sleep(engine.prefill)
+                        for i in range(n):
+                            with engine.lock:
+                                running = engine.running
+                            time.sleep(engine.step + engine.per_seq * running)
+                            chunk = {"choices": [{"index": 0, "delta": {"content": f"t{i} "}}]}
+                            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                            self.wfile.flush()
+                    finally:
+                        with engine.lock:
+                            engine.running -= 1
+                usage = {"choices": [], "usage": {"completion_tokens": n}}
+                self.wfile.write(f"data: {json.dumps(usage)}\n\ndata: [DONE]\n\n".encode())
+                self.wfile.flush()
+                self.close_connection = True
+
+        return H
+
+
+def serve_mock(port: int, engine: MockEngine) -> ThreadingHTTPServer:
+    srv = ThreadingHTTPServer(("127.0.0.1", port), engine.handler())
+    srv.daemon_threads = True
+    return srv
+
+
+# ---------- CLI ----------
+
+def _ms(x: float | None) -> str:
+    return "-" if x is None else f"{x * 1e3:,.0f}"
+
+
+def print_table(levels: list[Level], slo_ttft: float, slo_tpot: float) -> None:
+    print(f"{'users':>6}{'reqs':>6}{'err':>5}{'TTFT p50':>10}{'TTFT p95':>10}{'TPOT p50':>10}{'TPOT p95':>10}"
+          f"{'tok/s/user':>11}{'tok/s total':>12}{'goodput':>9}  SLO")
+    for x in levels:
+        print(f"{x.concurrency:>6}{x.requests:>6}{x.errors:>5}{_ms(x.ttft_p50):>10}{_ms(x.ttft_p95):>10}"
+              f"{_ms(x.tpot_p50):>10}{_ms(x.tpot_p95):>10}"
+              f"{(f'{x.tokens_per_s_per_user:.0f}' if x.tokens_per_s_per_user else '-'):>11}"
+              f"{x.output_tokens_per_s:>12.0f}{x.goodput:>9.0%}  {'pass' if x.passed else 'FAIL'}")
+    print(f"\ntimes in ms. SLO: p95 TTFT <= {slo_ttft * 1e3:,.0f} ms, p95 TPOT <= {slo_tpot * 1e3:,.0f} ms")
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="llm-slo", description=__doc__.split("\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("sweep", help="find the most concurrent users the endpoint serves within the SLO")
+    s.add_argument("url", help="OpenAI-compatible base URL, e.g. http://localhost:8000/v1")
+    s.add_argument("--model", required=True)
+    s.add_argument("--concurrency", default="1,2,4,8,16,32", help="levels to try (default 1,2,4,8,16,32)")
+    s.add_argument("--requests-per-user", type=int, default=4, help="requests per level = users x this (min 8)")
+    s.add_argument("--prompt-words", type=int, default=200, help="words in each synthetic prompt (~1.3 tokens each)")
+    s.add_argument("--max-tokens", type=int, default=128, help="output tokens per request")
+    s.add_argument("--slo-ttft", type=float, default=2.0, help="p95 time to first token, seconds (default 2)")
+    s.add_argument("--slo-tpot", type=float, default=0.1,
+                   help="p95 time per output token, seconds (default 0.1 = 10 tokens/s)")
+    s.add_argument("--max-errors", type=float, default=0.01, help="error share allowed per level (default 0.01)")
+    s.add_argument("--require", type=int, help="exit 2 unless this many users pass: use as a CI gate")
+    s.add_argument("--no-stop", action="store_true", help="run every level, even after two failures")
+    s.add_argument("--warmup", type=int, default=2, help="requests sent first and not counted (default 2)")
+    s.add_argument("--seed", type=int, help="prompt seed, to repeat a run exactly (default: random per run)")
+    s.add_argument("--timeout", type=float, default=120)
+    s.add_argument("--api-key-env", default="OPENAI_API_KEY", help="environment variable holding the API key")
+    s.add_argument("--json", action="store_true")
+
+    m = sub.add_parser("mock", help="run a fake continuous-batching engine to try the tool")
+    m.add_argument("--port", type=int, default=8000)
+    m.add_argument("--batch", type=int, default=8, help="requests decoded together (default 8)")
+    m.add_argument("--step-ms", type=float, default=20)
+    m.add_argument("--per-seq-ms", type=float, default=2)
+    m.add_argument("--prefill-ms", type=float, default=30)
+    m.add_argument("--tokens", type=int, default=64)
+    p.add_argument("--version", action="version", version=__version__)
+    a = p.parse_args(argv)
+
+    if a.cmd == "mock":
+        srv = serve_mock(a.port, MockEngine(a.batch, a.step_ms, a.per_seq_ms, a.prefill_ms, a.tokens))
+        print(f"mock engine on http://127.0.0.1:{a.port}/v1 (batch {a.batch}); Ctrl-C to stop", flush=True)
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        return 0
+
+    try:
+        levels = sorted({int(x) for x in a.concurrency.split(",") if x.strip()})
+    except ValueError:
+        p.error("--concurrency takes numbers like 1,2,4,8")
+    if not levels or levels[0] < 1:
+        p.error("--concurrency levels must be 1 or more")
+    key = os.environ.get(a.api_key_env)
+    seed = a.seed if a.seed is not None else random.randrange(10**9)
+
+    def send(i: int) -> Result:
+        return stream_request(a.url, a.model, prompt(a.prompt_words, seed * 1_000_000 + i), a.max_tokens, key,
+                              a.timeout)
+
+    for i in range(a.warmup):
+        r = send(-1 - i)
+        if not r.ok and i == 0:
+            print(f"warning: warm-up request failed: {r.error}", file=sys.stderr)
+
+    def progress(lvl: Level) -> None:
+        if not a.json:
+            print(f"  {lvl.concurrency} users: p95 TTFT {_ms(lvl.ttft_p95)} ms, p95 TPOT {_ms(lvl.tpot_p95)} ms, "
+                  f"{lvl.errors} errors -> {'pass' if lvl.passed else 'FAIL'}", file=sys.stderr, flush=True)
+
+    out = sweep(send, levels, a.requests_per_user, a.slo_ttft, a.slo_tpot, a.max_errors,
+                stop_after_fail=not a.no_stop, progress=progress)
+    top = best(out)
+    ok = a.require is None or (top is not None and top.concurrency >= a.require)
+
+    if a.json:
+        print(json.dumps({"url": a.url, "model": a.model, "slo": {"ttft_s": a.slo_ttft, "tpot_s": a.slo_tpot,
+                          "max_errors": a.max_errors}, "seed": seed, "max_users_within_slo": top.concurrency if top else 0,
+                          "require": a.require, "passed": ok, "levels": [asdict(x) for x in out]}, indent=2))
+        return 0 if ok else 2
+
+    print(f"\n{a.model} at {a.url}: {a.prompt_words}-word prompts, {a.max_tokens} output tokens\n")
+    print_table(out, a.slo_ttft, a.slo_tpot)
+    print()
+    if top:
+        print(f"max users within SLO: {top.concurrency} "
+              f"({top.output_tokens_per_s:.0f} output tokens/s in total)")
+    else:
+        print("no level met the SLO: even one user is too slow, or the endpoint returned errors")
+        for x in out:
+            if x.error_kinds:
+                print(f"  {x.concurrency} users: " + ", ".join(f"{k} x{v}" for k, v in x.error_kinds.items()))
+    if a.require is not None:
+        print(f"required {a.require} users: {'pass' if ok else 'FAIL'}")
+    return 0 if ok else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
