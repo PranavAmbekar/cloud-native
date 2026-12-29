@@ -41,11 +41,17 @@
     "mla_dim": 0,
     "sliding_layers": 0,
     "window": 0,
-    "published_bytes": null
+    "published_bytes": null,
+    "experts": 0,
+    "experts_per_token": 0,
+    "expert_params": 0.0
    },
    "gpu": "H100-80GB",
    "gpu_gb": 80,
    "bandwidth_tbs": 3.35,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 7620000000.0,
    "context": 8192,
    "weights_dtype": "bf16",
    "kv_dtype": "bf16",
@@ -84,7 +90,8 @@
       "usd_per_month": 3350.7,
       "usd_per_user_month": 28.885344827586206,
       "usd_per_million_tokens": 0.38132101089037573
-     }
+     },
+     "kwh_per_million_tokens": 0.05815353107260632
     },
     {
      "gpus": 2,
@@ -104,7 +111,8 @@
       "usd_per_month": 6701.4,
       "usd_per_user_month": 25.28830188679245,
       "usd_per_million_tokens": 0.33446325348352574
-     }
+     },
+     "kwh_per_million_tokens": 0.051007467851518086
     },
     {
      "gpus": 4,
@@ -124,7 +132,8 @@
       "usd_per_month": 13402.8,
       "usd_per_user_month": 23.806039076376553,
       "usd_per_million_tokens": 0.31515419536915773
-     }
+     },
+     "kwh_per_million_tokens": 0.048062731319915133
     },
     {
      "gpus": 8,
@@ -144,7 +153,8 @@
       "usd_per_month": 26805.6,
       "usd_per_user_month": 23.128213977566865,
       "usd_per_million_tokens": 0.3063243413565477
-     }
+     },
+     "kwh_per_million_tokens": 0.04671613049010531
     }
    ]
   }
@@ -194,11 +204,17 @@
     "mla_dim": 0,
     "sliding_layers": 0,
     "window": 0,
-    "published_bytes": null
+    "published_bytes": null,
+    "experts": 0,
+    "experts_per_token": 0,
+    "expert_params": 0.0
    },
    "gpu": "L4",
    "gpu_gb": 24,
    "bandwidth_tbs": 0.3,
+   "watts": 72,
+   "utilization": 0.9,
+   "active_params": 7620000000.0,
    "context": 8192,
    "weights_dtype": "bf16",
    "kv_dtype": "bf16",
@@ -237,7 +253,8 @@
       "usd_per_month": 587.6500000000001,
       "usd_per_user_month": 65.29444444444445,
       "usd_per_million_tokens": 2.687178675884774
-     }
+     },
+     "kwh_per_million_tokens": 0.24034393125925932
     },
     {
      "gpus": 2,
@@ -257,7 +274,8 @@
       "usd_per_month": 1175.3000000000002,
       "usd_per_user_month": 23.04509803921569,
       "usd_per_million_tokens": 0.9548015274945534
-     }
+     },
+     "kwh_per_million_tokens": 0.08539839749019609
     },
     {
      "gpus": 4,
@@ -277,7 +295,8 @@
       "usd_per_month": 2350.6000000000004,
       "usd_per_user_month": 36.728125000000006,
       "usd_per_million_tokens": 0.8793967185802469
-     }
+     },
+     "kwh_per_million_tokens": 0.07865411644444445
     },
     {
      "gpus": 8,
@@ -297,7 +316,8 @@
       "usd_per_month": 4701.200000000001,
       "usd_per_user_month": 15.618604651162793,
       "usd_per_million_tokens": 0.646476216319265
-     }
+     },
+     "kwh_per_million_tokens": 0.057821475248431155
     }
    ]
   }
@@ -325,11 +345,17 @@
     "mla_dim": 0,
     "sliding_layers": 0,
     "window": 0,
-    "published_bytes": null
+    "published_bytes": null,
+    "experts": 0,
+    "experts_per_token": 0,
+    "expert_params": 0.0
    },
    "gpu": "H100-80GB",
    "gpu_gb": 80,
    "bandwidth_tbs": 3.35,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 70550000000.0,
    "context": 8192,
    "weights_dtype": "bf16",
    "kv_dtype": "bf16",
@@ -359,7 +385,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 2,
@@ -370,7 +397,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 4,
@@ -390,7 +418,8 @@
       "usd_per_month": 13402.8,
       "usd_per_user_month": 418.8375,
       "usd_per_million_tokens": 4.4997538253731335
-     }
+     },
+     "kwh_per_million_tokens": 0.686236966832504
     },
     {
      "gpus": 8,
@@ -410,7 +439,8 @@
       "usd_per_month": 26805.6,
       "usd_per_user_month": 171.83076923076922,
       "usd_per_million_tokens": 2.276504088480673
-     }
+     },
+     "kwh_per_million_tokens": 0.34717927275304383
     }
    ]
   }
@@ -441,11 +471,17 @@
     "mla_dim": 0,
     "sliding_layers": 0,
     "window": 0,
-    "published_bytes": null
+    "published_bytes": null,
+    "experts": 0,
+    "experts_per_token": 0,
+    "expert_params": 0.0
    },
    "gpu": "H100-80GB",
    "gpu_gb": 80,
    "bandwidth_tbs": 3.35,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 70550000000.0,
    "context": 8192,
    "weights_dtype": "fp8",
    "kv_dtype": "bf16",
@@ -475,7 +511,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 2,
@@ -495,7 +532,8 @@
       "usd_per_month": 6701.4,
       "usd_per_user_month": 268.056,
       "usd_per_million_tokens": 11.642789492537315
-     }
+     },
+     "kwh_per_million_tokens": 1.7755888114980651
     },
     {
      "gpus": 4,
@@ -515,7 +553,8 @@
       "usd_per_month": 13402.8,
       "usd_per_user_month": 418.8375,
       "usd_per_million_tokens": 10.337526743781094
-     }
+     },
+     "kwh_per_million_tokens": 1.5765291330385112
     },
     {
      "gpus": 8,
@@ -535,7 +574,8 @@
       "usd_per_month": 26805.6,
       "usd_per_user_month": 147.28351648351648,
       "usd_per_million_tokens": 6.4955053090591015
-     }
+     },
+     "kwh_per_million_tokens": 0.9905999382007344
     }
    ]
   }
@@ -565,11 +605,17 @@
     "mla_dim": 0,
     "sliding_layers": 0,
     "window": 0,
-    "published_bytes": null
+    "published_bytes": null,
+    "experts": 0,
+    "experts_per_token": 0,
+    "expert_params": 0.0
    },
    "gpu": "H200",
    "gpu_gb": 141,
    "bandwidth_tbs": 4.8,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 70550000000.0,
    "context": 32768,
    "weights_dtype": "bf16",
    "kv_dtype": "fp8",
@@ -599,7 +645,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 2,
@@ -619,7 +666,8 @@
       "usd_per_month": 11551.52,
       "usd_per_user_month": 577.576,
       "usd_per_million_tokens": 9.480747160246915
-     }
+     },
+     "kwh_per_million_tokens": 0.8387920895061729
     },
     {
      "gpus": 4,
@@ -639,7 +687,8 @@
       "usd_per_month": 23103.04,
       "usd_per_user_month": 350.0460606060606,
       "usd_per_million_tokens": 5.728406975997006
-     }
+     },
+     "kwh_per_million_tokens": 0.506810526187804
     },
     {
      "gpus": 8,
@@ -659,7 +708,8 @@
       "usd_per_month": 46206.08,
       "usd_per_user_month": 290.6042767295598,
       "usd_per_million_tokens": 4.774161317984315
-     }
+     },
+     "kwh_per_million_tokens": 0.42238535422004814
     }
    ]
   }
@@ -687,11 +737,17 @@
     "mla_dim": 0,
     "sliding_layers": 0,
     "window": 0,
-    "published_bytes": null
+    "published_bytes": null,
+    "experts": 0,
+    "experts_per_token": 0,
+    "expert_params": 0.0
    },
    "gpu": "A100-40GB",
    "gpu_gb": 40,
    "bandwidth_tbs": null,
+   "watts": null,
+   "utilization": 0.9,
+   "active_params": 70550000000.0,
    "context": 8192,
    "weights_dtype": "bf16",
    "kv_dtype": "bf16",
@@ -721,7 +777,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 2,
@@ -732,7 +789,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 4,
@@ -743,7 +801,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 8,
@@ -759,7 +818,8 @@
       "usd_per_month": 16029.339999999998,
       "usd_per_user_month": 333.9445833333333,
       "usd_per_million_tokens": null
-     }
+     },
+     "kwh_per_million_tokens": null
     }
    ]
   }
@@ -850,11 +910,17 @@
     "mla_dim": 576,
     "sliding_layers": 0,
     "window": 0,
-    "published_bytes": 688600000000.0
+    "published_bytes": 688600000000.0,
+    "experts": 256,
+    "experts_per_token": 8,
+    "expert_params": 665183059968.0
    },
    "gpu": "H200",
    "gpu_gb": 141,
    "bandwidth_tbs": 4.8,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 40103910656.0,
    "context": 8192,
    "weights_dtype": "fp8",
    "kv_dtype": "bf16",
@@ -876,7 +942,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 2,
@@ -887,7 +954,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 4,
@@ -898,7 +966,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 8,
@@ -910,15 +979,16 @@
      "users_priced": 546,
      "speed": {
       "users": 546,
-      "tokens_per_s_per_user": 23.067338248913227,
-      "tokens_per_s_total": 12594.766683906622
+      "tokens_per_s_per_user": 23.067338703954043,
+      "tokens_per_s_total": 12594.766932358907
      },
      "cost": {
       "usd_per_hour": 28.0,
       "usd_per_month": 20440.0,
       "usd_per_user_month": 37.43589743589744,
-      "usd_per_million_tokens": 0.6175404414371636
-     }
+      "usd_per_million_tokens": 0.6175404292551729
+     },
+     "kwh_per_million_tokens": 0.1235080858510346
     }
    ]
   }
@@ -1029,11 +1099,17 @@
     "mla_dim": 0,
     "sliding_layers": 18,
     "window": 128,
-    "published_bytes": 65250000000.0
+    "published_bytes": 65250000000.0,
+    "experts": 128,
+    "experts_per_token": 4,
+    "expert_params": 114661785600.0
    },
    "gpu": "H100-80GB",
    "gpu_gb": 80,
    "bandwidth_tbs": 3.35,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 5751395200.0,
    "context": 8192,
    "weights_dtype": "published",
    "kv_dtype": "bf16",
@@ -1064,15 +1140,16 @@
      "users_priced": 15,
      "speed": {
       "users": 15,
-      "tokens_per_s_per_user": 28.775690077125034,
-      "tokens_per_s_total": 431.6353511568755
+      "tokens_per_s_per_user": 66.83363741337558,
+      "tokens_per_s_total": 1002.5045612006337
      },
      "cost": {
       "usd_per_hour": 4.59,
       "usd_per_month": 3350.7,
       "usd_per_user_month": 223.38,
-      "usd_per_million_tokens": 2.953882244776119
-     }
+      "usd_per_million_tokens": 1.2718146623423006
+     },
+     "kwh_per_million_tokens": 0.1939586631023116
     },
     {
      "gpus": 2,
@@ -1084,15 +1161,16 @@
      "users_priced": 100,
      "speed": {
       "users": 100,
-      "tokens_per_s_per_user": 41.90955442762558,
-      "tokens_per_s_total": 4190.955442762558
+      "tokens_per_s_per_user": 43.11267271777323,
+      "tokens_per_s_total": 4311.267271777323
      },
      "cost": {
       "usd_per_hour": 9.18,
       "usd_per_month": 6701.4,
       "usd_per_user_month": 67.014,
-      "usd_per_million_tokens": 0.6084531402985074
-     }
+      "usd_per_million_tokens": 0.5914734205167383
+     },
+     "kwh_per_million_tokens": 0.09020291816159409
     },
     {
      "gpus": 4,
@@ -1104,15 +1182,16 @@
      "users_priced": 700,
      "speed": {
       "users": 700,
-      "tokens_per_s_per_user": 28.719831103388476,
-      "tokens_per_s_total": 20103.881772371933
+      "tokens_per_s_per_user": 28.719831104853192,
+      "tokens_per_s_total": 20103.881773397236
      },
      "cost": {
       "usd_per_hour": 18.36,
       "usd_per_month": 13402.8,
       "usd_per_user_month": 19.14685714285714,
-      "usd_per_million_tokens": 0.25368235138592754
-     }
+      "usd_per_million_tokens": 0.25368235137298967
+     },
+     "kwh_per_million_tokens": 0.03868794029653437
     },
     {
      "gpus": 8,
@@ -1132,7 +1211,8 @@
       "usd_per_month": 26805.6,
       "usd_per_user_month": 16.61847489150651,
       "usd_per_million_tokens": 0.22021410068566036
-     }
+     },
+     "kwh_per_million_tokens": 0.033583849777769556
     }
    ]
   }
@@ -1243,11 +1323,17 @@
     "mla_dim": 0,
     "sliding_layers": 18,
     "window": 128,
-    "published_bytes": 65250000000.0
+    "published_bytes": 65250000000.0,
+    "experts": 128,
+    "experts_per_token": 4,
+    "expert_params": 114661785600.0
    },
    "gpu": "H100-80GB",
    "gpu_gb": 80,
    "bandwidth_tbs": 3.35,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 5751395200.0,
    "context": 64,
    "weights_dtype": "int4",
    "kv_dtype": "bf16",
@@ -1286,7 +1372,8 @@
       "usd_per_month": 3350.7,
       "usd_per_user_month": 1.3648472505091649,
       "usd_per_million_tokens": 0.0180865342906648
-     }
+     },
+     "kwh_per_million_tokens": 0.0027582949898617344
     },
     {
      "gpus": 2,
@@ -1306,7 +1393,8 @@
       "usd_per_month": 6701.4,
       "usd_per_user_month": 0.3875882012724118,
       "usd_per_million_tokens": 0.005136242040002417
-     }
+     },
+     "kwh_per_million_tokens": 0.0007833048862748785
     },
     {
      "gpus": 4,
@@ -1326,7 +1414,8 @@
       "usd_per_month": 13402.8,
       "usd_per_user_month": 0.2854149364339104,
       "usd_per_million_tokens": 0.0037822142317989046
-     }
+     },
+     "kwh_per_million_tokens": 0.0005768082706447132
     },
     {
      "gpus": 8,
@@ -1346,7 +1435,8 @@
       "usd_per_month": 26805.6,
       "usd_per_user_month": 0.2521717043434087,
       "usd_per_million_tokens": 0.003341722225639786
-     }
+     },
+     "kwh_per_million_tokens": 0.0005096308405115142
     }
    ]
   }
@@ -1437,11 +1527,17 @@
     "mla_dim": 576,
     "sliding_layers": 0,
     "window": 0,
-    "published_bytes": 688600000000.0
+    "published_bytes": 688600000000.0,
+    "experts": 256,
+    "experts_per_token": 8,
+    "expert_params": 665183059968.0
    },
    "gpu": "H200",
    "gpu_gb": 141,
    "bandwidth_tbs": 4.8,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 40103910656.0,
    "context": 8192,
    "weights_dtype": "published",
    "kv_dtype": "bf16",
@@ -1471,7 +1567,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 2,
@@ -1482,7 +1579,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 4,
@@ -1493,7 +1591,8 @@
      "max_users": 0,
      "users_priced": 0,
      "speed": null,
-     "cost": null
+     "cost": null,
+     "kwh_per_million_tokens": null
     },
     {
      "gpus": 8,
@@ -1505,15 +1604,778 @@
      "users_priced": 50,
      "speed": {
       "users": 50,
-      "tokens_per_s_per_user": 32.116717002780895,
-      "tokens_per_s_total": 1605.8358501390449
+      "tokens_per_s_per_user": 39.684961542069004,
+      "tokens_per_s_total": 1984.24807710345
      },
      "cost": {
       "usd_per_hour": 63.296,
       "usd_per_month": 46206.08,
       "usd_per_user_month": 924.1216000000001,
-      "usd_per_million_tokens": 10.948953606123458
-     }
+      "usd_per_million_tokens": 8.860899211699506
+     },
+     "kwh_per_million_tokens": 0.7839521547256894
+    }
+   ]
+  }
+ },
+ {
+  "model": "mixtral-8x7b",
+  "config": {
+   "architectures": [
+    "MixtralForCausalLM"
+   ],
+   "attention_dropout": 0.0,
+   "bos_token_id": 1,
+   "eos_token_id": 2,
+   "hidden_act": "silu",
+   "hidden_size": 4096,
+   "initializer_range": 0.02,
+   "intermediate_size": 14336,
+   "max_position_embeddings": 32768,
+   "model_type": "mixtral",
+   "num_attention_heads": 32,
+   "num_experts_per_tok": 2,
+   "num_hidden_layers": 32,
+   "num_key_value_heads": 8,
+   "num_local_experts": 8,
+   "output_router_logits": false,
+   "rms_norm_eps": 1e-05,
+   "rope_theta": 1000000.0,
+   "router_aux_loss_coef": 0.02,
+   "sliding_window": null,
+   "tie_word_embeddings": false,
+   "torch_dtype": "bfloat16",
+   "transformers_version": "4.36.0.dev0",
+   "use_cache": true,
+   "vocab_size": 32000
+  },
+  "params": 46700000000.0,
+  "published": null,
+  "options": {
+   "users": 1
+  },
+  "expected": {
+   "model": {
+    "name": "mixtral-8x7b",
+    "params": 46700000000.0,
+    "layers": 32,
+    "kv_heads": 8,
+    "head_dim": 128,
+    "mla_dim": 0,
+    "sliding_layers": 0,
+    "window": 0,
+    "published_bytes": null,
+    "experts": 8,
+    "experts_per_token": 2,
+    "expert_params": 45097156608.0
+   },
+   "gpu": "H100-80GB",
+   "gpu_gb": 80,
+   "bandwidth_tbs": 3.35,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 12877132544.0,
+   "context": 8192,
+   "weights_dtype": "bf16",
+   "kv_dtype": "bf16",
+   "kv_gb_per_conversation": 1.073741824,
+   "users": 1,
+   "recommended_gpus": 2,
+   "price": {
+    "usd_per_gpu_hour": 4.59,
+    "offer": {
+     "gpu": "H100-80GB",
+     "provider": "lambda",
+     "instance": "HGX H100",
+     "gpus": 8,
+     "usd_per_hour": 36.72,
+     "region": "us",
+     "source": "lambda.com/pricing"
+    },
+    "checked": "2026-12-20"
+   },
+   "plans": [
+    {
+     "gpus": 1,
+     "usable_gb": 72.0,
+     "weights_gb": 93.4,
+     "reserve_gb": 2.0,
+     "kv_budget_gb": -23.400000000000006,
+     "max_users": 0,
+     "users_priced": 0,
+     "speed": null,
+     "cost": null,
+     "kwh_per_million_tokens": null
+    },
+    {
+     "gpus": 2,
+     "usable_gb": 144.0,
+     "weights_gb": 93.4,
+     "reserve_gb": 4.0,
+     "kv_budget_gb": 46.599999999999994,
+     "max_users": 43,
+     "users_priced": 1,
+     "speed": {
+      "users": 1,
+      "tokens_per_s_per_user": 149.843408538928,
+      "tokens_per_s_total": 149.843408538928
+     },
+     "cost": {
+      "usd_per_hour": 9.18,
+      "usd_per_month": 6701.4,
+      "usd_per_user_month": 6701.4,
+      "usd_per_million_tokens": 17.017765578507458
+     },
+     "kwh_per_million_tokens": 2.5953019400773907
+    },
+    {
+     "gpus": 4,
+     "usable_gb": 288.0,
+     "weights_gb": 93.4,
+     "reserve_gb": 8.0,
+     "kv_budget_gb": 186.6,
+     "max_users": 173,
+     "users_priced": 173,
+     "speed": {
+      "users": 173,
+      "tokens_per_s_per_user": 28.80096266896182,
+      "tokens_per_s_total": 4982.566541730395
+     },
+     "cost": {
+      "usd_per_hour": 18.36,
+      "usd_per_month": 13402.8,
+      "usd_per_user_month": 77.4728323699422,
+      "usd_per_million_tokens": 1.0235688690328701
+     },
+     "kwh_per_million_tokens": 0.15609982752135276
+    },
+    {
+     "gpus": 8,
+     "usable_gb": 576.0,
+     "weights_gb": 93.4,
+     "reserve_gb": 16.0,
+     "kv_budget_gb": 466.6,
+     "max_users": 434,
+     "users_priced": 434,
+     "speed": {
+      "users": 434,
+      "tokens_per_s_per_user": 28.744880964012275,
+      "tokens_per_s_total": 12475.278338381326
+     },
+     "cost": {
+      "usd_per_hour": 36.72,
+      "usd_per_month": 26805.6,
+      "usd_per_user_month": 61.764055299539166,
+      "usd_per_million_tokens": 0.8176170281202283
+     },
+     "kwh_per_million_tokens": 0.12469105004012197
+    }
+   ]
+  }
+ },
+ {
+  "model": "mixtral-8x7b",
+  "config": {
+   "architectures": [
+    "MixtralForCausalLM"
+   ],
+   "attention_dropout": 0.0,
+   "bos_token_id": 1,
+   "eos_token_id": 2,
+   "hidden_act": "silu",
+   "hidden_size": 4096,
+   "initializer_range": 0.02,
+   "intermediate_size": 14336,
+   "max_position_embeddings": 32768,
+   "model_type": "mixtral",
+   "num_attention_heads": 32,
+   "num_experts_per_tok": 2,
+   "num_hidden_layers": 32,
+   "num_key_value_heads": 8,
+   "num_local_experts": 8,
+   "output_router_logits": false,
+   "rms_norm_eps": 1e-05,
+   "rope_theta": 1000000.0,
+   "router_aux_loss_coef": 0.02,
+   "sliding_window": null,
+   "tie_word_embeddings": false,
+   "torch_dtype": "bfloat16",
+   "transformers_version": "4.36.0.dev0",
+   "use_cache": true,
+   "vocab_size": 32000
+  },
+  "params": 46700000000.0,
+  "published": null,
+  "options": {
+   "users": 32,
+   "load": 0.5
+  },
+  "expected": {
+   "model": {
+    "name": "mixtral-8x7b",
+    "params": 46700000000.0,
+    "layers": 32,
+    "kv_heads": 8,
+    "head_dim": 128,
+    "mla_dim": 0,
+    "sliding_layers": 0,
+    "window": 0,
+    "published_bytes": null,
+    "experts": 8,
+    "experts_per_token": 2,
+    "expert_params": 45097156608.0
+   },
+   "gpu": "H100-80GB",
+   "gpu_gb": 80,
+   "bandwidth_tbs": 3.35,
+   "watts": 700,
+   "utilization": 0.9,
+   "active_params": 12877132544.0,
+   "context": 8192,
+   "weights_dtype": "bf16",
+   "kv_dtype": "bf16",
+   "kv_gb_per_conversation": 1.073741824,
+   "users": 32,
+   "recommended_gpus": 2,
+   "price": {
+    "usd_per_gpu_hour": 4.59,
+    "offer": {
+     "gpu": "H100-80GB",
+     "provider": "lambda",
+     "instance": "HGX H100",
+     "gpus": 8,
+     "usd_per_hour": 36.72,
+     "region": "us",
+     "source": "lambda.com/pricing"
+    },
+    "checked": "2026-12-20"
+   },
+   "plans": [
+    {
+     "gpus": 1,
+     "usable_gb": 72.0,
+     "weights_gb": 93.4,
+     "reserve_gb": 2.0,
+     "kv_budget_gb": -23.400000000000006,
+     "max_users": 0,
+     "users_priced": 0,
+     "speed": null,
+     "cost": null,
+     "kwh_per_million_tokens": null
+    },
+    {
+     "gpus": 2,
+     "usable_gb": 144.0,
+     "weights_gb": 93.4,
+     "reserve_gb": 4.0,
+     "kv_budget_gb": 46.599999999999994,
+     "max_users": 43,
+     "users_priced": 32,
+     "speed": {
+      "users": 32,
+      "tokens_per_s_per_user": 31.467543333860192,
+      "tokens_per_s_total": 1006.9613866835261
+     },
+     "cost": {
+      "usd_per_hour": 9.18,
+      "usd_per_month": 6701.4,
+      "usd_per_user_month": 209.41875,
+      "usd_per_million_tokens": 5.064742369910614
+     },
+     "kwh_per_million_tokens": 0.7724007971541241
+    },
+    {
+     "gpus": 4,
+     "usable_gb": 288.0,
+     "weights_gb": 93.4,
+     "reserve_gb": 8.0,
+     "kv_budget_gb": 186.6,
+     "max_users": 173,
+     "users_priced": 173,
+     "speed": {
+      "users": 173,
+      "tokens_per_s_per_user": 28.80096266896182,
+      "tokens_per_s_total": 4982.566541730395
+     },
+     "cost": {
+      "usd_per_hour": 18.36,
+      "usd_per_month": 13402.8,
+      "usd_per_user_month": 77.4728323699422,
+      "usd_per_million_tokens": 2.0471377380657403
+     },
+     "kwh_per_million_tokens": 0.3121996550427055
+    },
+    {
+     "gpus": 8,
+     "usable_gb": 576.0,
+     "weights_gb": 93.4,
+     "reserve_gb": 16.0,
+     "kv_budget_gb": 466.6,
+     "max_users": 434,
+     "users_priced": 434,
+     "speed": {
+      "users": 434,
+      "tokens_per_s_per_user": 28.744880964012275,
+      "tokens_per_s_total": 12475.278338381326
+     },
+     "cost": {
+      "usd_per_hour": 36.72,
+      "usd_per_month": 26805.6,
+      "usd_per_user_month": 61.764055299539166,
+      "usd_per_million_tokens": 1.6352340562404566
+     },
+     "kwh_per_million_tokens": 0.24938210008024395
+    }
+   ]
+  }
+ },
+ {
+  "model": "qwen3-30b-a3b",
+  "config": {
+   "architectures": [
+    "Qwen3MoeForCausalLM"
+   ],
+   "attention_bias": false,
+   "attention_dropout": 0.0,
+   "bos_token_id": 151643,
+   "decoder_sparse_step": 1,
+   "eos_token_id": 151645,
+   "head_dim": 128,
+   "hidden_act": "silu",
+   "hidden_size": 2048,
+   "initializer_range": 0.02,
+   "intermediate_size": 6144,
+   "max_position_embeddings": 40960,
+   "max_window_layers": 48,
+   "mlp_only_layers": [],
+   "model_type": "qwen3_moe",
+   "moe_intermediate_size": 768,
+   "norm_topk_prob": true,
+   "num_attention_heads": 32,
+   "num_experts": 128,
+   "num_experts_per_tok": 8,
+   "num_hidden_layers": 48,
+   "num_key_value_heads": 4,
+   "output_router_logits": false,
+   "rms_norm_eps": 1e-06,
+   "rope_scaling": null,
+   "rope_theta": 1000000.0,
+   "router_aux_loss_coef": 0.001,
+   "sliding_window": null,
+   "tie_word_embeddings": false,
+   "torch_dtype": "bfloat16",
+   "transformers_version": "4.51.0",
+   "use_cache": true,
+   "use_sliding_window": false,
+   "vocab_size": 151936
+  },
+  "params": 30530000000.0,
+  "published": null,
+  "options": {
+   "gpu": "M5-Max-128GB",
+   "weights": "int4"
+  },
+  "expected": {
+   "model": {
+    "name": "qwen3-30b-a3b",
+    "params": 30530000000.0,
+    "layers": 48,
+    "kv_heads": 4,
+    "head_dim": 128,
+    "mla_dim": 0,
+    "sliding_layers": 0,
+    "window": 0,
+    "published_bytes": null,
+    "experts": 128,
+    "experts_per_token": 8,
+    "expert_params": 28991029248.0
+   },
+   "gpu": "M5-Max-128GB",
+   "gpu_gb": 128,
+   "bandwidth_tbs": 0.614,
+   "watts": null,
+   "utilization": 0.75,
+   "active_params": 3350910080.0,
+   "context": 8192,
+   "weights_dtype": "int4",
+   "kv_dtype": "bf16",
+   "kv_gb_per_conversation": 0.805306368,
+   "users": null,
+   "recommended_gpus": null,
+   "price": {
+    "usd_per_gpu_hour": null,
+    "offer": null,
+    "checked": null
+   },
+   "plans": [
+    {
+     "gpus": 1,
+     "usable_gb": 96.0,
+     "weights_gb": 15.265,
+     "reserve_gb": 2.0,
+     "kv_budget_gb": 78.735,
+     "max_users": 97,
+     "users_priced": 97,
+     "speed": {
+      "users": 97,
+      "tokens_per_s_per_user": 3.9463527512059695,
+      "tokens_per_s_total": 382.7962168669791
+     },
+     "cost": null,
+     "kwh_per_million_tokens": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "qwen3-30b-a3b",
+  "config": {
+   "architectures": [
+    "Qwen3MoeForCausalLM"
+   ],
+   "attention_bias": false,
+   "attention_dropout": 0.0,
+   "bos_token_id": 151643,
+   "decoder_sparse_step": 1,
+   "eos_token_id": 151645,
+   "head_dim": 128,
+   "hidden_act": "silu",
+   "hidden_size": 2048,
+   "initializer_range": 0.02,
+   "intermediate_size": 6144,
+   "max_position_embeddings": 40960,
+   "max_window_layers": 48,
+   "mlp_only_layers": [],
+   "model_type": "qwen3_moe",
+   "moe_intermediate_size": 768,
+   "norm_topk_prob": true,
+   "num_attention_heads": 32,
+   "num_experts": 128,
+   "num_experts_per_tok": 8,
+   "num_hidden_layers": 48,
+   "num_key_value_heads": 4,
+   "output_router_logits": false,
+   "rms_norm_eps": 1e-06,
+   "rope_scaling": null,
+   "rope_theta": 1000000.0,
+   "router_aux_loss_coef": 0.001,
+   "sliding_window": null,
+   "tie_word_embeddings": false,
+   "torch_dtype": "bfloat16",
+   "transformers_version": "4.51.0",
+   "use_cache": true,
+   "use_sliding_window": false,
+   "vocab_size": 151936
+  },
+  "params": 30530000000.0,
+  "published": null,
+  "options": {
+   "gpu": "RTX-5090",
+   "weights": "int4",
+   "utilization": 0.8
+  },
+  "expected": {
+   "model": {
+    "name": "qwen3-30b-a3b",
+    "params": 30530000000.0,
+    "layers": 48,
+    "kv_heads": 4,
+    "head_dim": 128,
+    "mla_dim": 0,
+    "sliding_layers": 0,
+    "window": 0,
+    "published_bytes": null,
+    "experts": 128,
+    "experts_per_token": 8,
+    "expert_params": 28991029248.0
+   },
+   "gpu": "RTX-5090",
+   "gpu_gb": 32,
+   "bandwidth_tbs": 1.792,
+   "watts": 575,
+   "utilization": 0.8,
+   "active_params": 3350910080.0,
+   "context": 8192,
+   "weights_dtype": "int4",
+   "kv_dtype": "bf16",
+   "kv_gb_per_conversation": 0.805306368,
+   "users": null,
+   "recommended_gpus": null,
+   "price": {
+    "usd_per_gpu_hour": null,
+    "offer": null,
+    "checked": null
+   },
+   "plans": [
+    {
+     "gpus": 1,
+     "usable_gb": 25.6,
+     "weights_gb": 15.265,
+     "reserve_gb": 2.0,
+     "kv_budget_gb": 8.335,
+     "max_users": 10,
+     "users_priced": 10,
+     "speed": {
+      "users": 10,
+      "tokens_per_s_per_user": 68.41549014731423,
+      "tokens_per_s_total": 684.1549014731423
+     },
+     "cost": null,
+     "kwh_per_million_tokens": 0.2334591506664699
+    },
+    {
+     "gpus": 2,
+     "usable_gb": 51.2,
+     "weights_gb": 15.265,
+     "reserve_gb": 4.0,
+     "kv_budget_gb": 31.935000000000002,
+     "max_users": 39,
+     "users_priced": 39,
+     "speed": {
+      "users": 39,
+      "tokens_per_s_per_user": 47.259312079562,
+      "tokens_per_s_total": 1843.113171102918
+     },
+     "cost": null,
+     "kwh_per_million_tokens": 0.1733178675367444
+    },
+    {
+     "gpus": 4,
+     "usable_gb": 102.4,
+     "weights_gb": 15.265,
+     "reserve_gb": 8.0,
+     "kv_budget_gb": 79.135,
+     "max_users": 98,
+     "users_priced": 98,
+     "speed": {
+      "users": 98,
+      "tokens_per_s_per_user": 45.675903367859156,
+      "tokens_per_s_total": 4476.238530050197
+     },
+     "cost": null,
+     "kwh_per_million_tokens": 0.14272896419613373
+    },
+    {
+     "gpus": 8,
+     "usable_gb": 204.8,
+     "weights_gb": 15.265,
+     "reserve_gb": 16.0,
+     "kv_budget_gb": 173.53500000000003,
+     "max_users": 215,
+     "users_priced": 215,
+     "speed": {
+      "users": 215,
+      "tokens_per_s_per_user": 45.65463200936778,
+      "tokens_per_s_total": 9815.745882014073
+     },
+     "cost": null,
+     "kwh_per_million_tokens": 0.1301763302694215
+    }
+   ]
+  }
+ },
+ {
+  "model": "qwen2.5-7b",
+  "config": {
+   "architectures": [
+    "Qwen2ForCausalLM"
+   ],
+   "attention_dropout": 0.0,
+   "bos_token_id": 151643,
+   "eos_token_id": 151645,
+   "hidden_act": "silu",
+   "hidden_size": 3584,
+   "initializer_range": 0.02,
+   "intermediate_size": 18944,
+   "max_position_embeddings": 32768,
+   "max_window_layers": 28,
+   "model_type": "qwen2",
+   "num_attention_heads": 28,
+   "num_hidden_layers": 28,
+   "num_key_value_heads": 4,
+   "rms_norm_eps": 1e-06,
+   "rope_theta": 1000000.0,
+   "sliding_window": 131072,
+   "tie_word_embeddings": false,
+   "torch_dtype": "bfloat16",
+   "transformers_version": "4.43.1",
+   "use_cache": true,
+   "use_sliding_window": false,
+   "vocab_size": 152064
+  },
+  "params": 7620000000.0,
+  "published": null,
+  "options": {
+   "gpu": "RTX-4090",
+   "weights": "int8"
+  },
+  "expected": {
+   "model": {
+    "name": "qwen2.5-7b",
+    "params": 7620000000.0,
+    "layers": 28,
+    "kv_heads": 4,
+    "head_dim": 128,
+    "mla_dim": 0,
+    "sliding_layers": 0,
+    "window": 0,
+    "published_bytes": null,
+    "experts": 0,
+    "experts_per_token": 0,
+    "expert_params": 0.0
+   },
+   "gpu": "RTX-4090",
+   "gpu_gb": 24,
+   "bandwidth_tbs": null,
+   "watts": 450,
+   "utilization": 0.9,
+   "active_params": 7620000000.0,
+   "context": 8192,
+   "weights_dtype": "int8",
+   "kv_dtype": "bf16",
+   "kv_gb_per_conversation": 0.469762048,
+   "users": null,
+   "recommended_gpus": null,
+   "price": {
+    "usd_per_gpu_hour": null,
+    "offer": null,
+    "checked": null
+   },
+   "plans": [
+    {
+     "gpus": 1,
+     "usable_gb": 21.6,
+     "weights_gb": 7.62,
+     "reserve_gb": 2.0,
+     "kv_budget_gb": 11.98,
+     "max_users": 25,
+     "users_priced": 25,
+     "speed": null,
+     "cost": null,
+     "kwh_per_million_tokens": null
+    },
+    {
+     "gpus": 2,
+     "usable_gb": 43.2,
+     "weights_gb": 7.62,
+     "reserve_gb": 4.0,
+     "kv_budget_gb": 31.580000000000005,
+     "max_users": 67,
+     "users_priced": 67,
+     "speed": null,
+     "cost": null,
+     "kwh_per_million_tokens": null
+    },
+    {
+     "gpus": 4,
+     "usable_gb": 86.4,
+     "weights_gb": 7.62,
+     "reserve_gb": 8.0,
+     "kv_budget_gb": 70.78,
+     "max_users": 150,
+     "users_priced": 150,
+     "speed": null,
+     "cost": null,
+     "kwh_per_million_tokens": null
+    },
+    {
+     "gpus": 8,
+     "usable_gb": 172.8,
+     "weights_gb": 7.62,
+     "reserve_gb": 16.0,
+     "kv_budget_gb": 149.18,
+     "max_users": 317,
+     "users_priced": 317,
+     "speed": null,
+     "cost": null,
+     "kwh_per_million_tokens": null
+    }
+   ]
+  }
+ },
+ {
+  "model": "qwen2.5-7b",
+  "config": {
+   "architectures": [
+    "Qwen2ForCausalLM"
+   ],
+   "attention_dropout": 0.0,
+   "bos_token_id": 151643,
+   "eos_token_id": 151645,
+   "hidden_act": "silu",
+   "hidden_size": 3584,
+   "initializer_range": 0.02,
+   "intermediate_size": 18944,
+   "max_position_embeddings": 32768,
+   "max_window_layers": 28,
+   "model_type": "qwen2",
+   "num_attention_heads": 28,
+   "num_hidden_layers": 28,
+   "num_key_value_heads": 4,
+   "rms_norm_eps": 1e-06,
+   "rope_theta": 1000000.0,
+   "sliding_window": 131072,
+   "tie_word_embeddings": false,
+   "torch_dtype": "bfloat16",
+   "transformers_version": "4.43.1",
+   "use_cache": true,
+   "use_sliding_window": false,
+   "vocab_size": 152064
+  },
+  "params": 7620000000.0,
+  "published": null,
+  "options": {
+   "gpu": "M5-Pro-64GB",
+   "users": 4
+  },
+  "expected": {
+   "model": {
+    "name": "qwen2.5-7b",
+    "params": 7620000000.0,
+    "layers": 28,
+    "kv_heads": 4,
+    "head_dim": 128,
+    "mla_dim": 0,
+    "sliding_layers": 0,
+    "window": 0,
+    "published_bytes": null,
+    "experts": 0,
+    "experts_per_token": 0,
+    "expert_params": 0.0
+   },
+   "gpu": "M5-Pro-64GB",
+   "gpu_gb": 64,
+   "bandwidth_tbs": 0.307,
+   "watts": null,
+   "utilization": 0.75,
+   "active_params": 7620000000.0,
+   "context": 8192,
+   "weights_dtype": "bf16",
+   "kv_dtype": "bf16",
+   "kv_gb_per_conversation": 0.469762048,
+   "users": 4,
+   "recommended_gpus": 1,
+   "price": {
+    "usd_per_gpu_hour": null,
+    "offer": null,
+    "checked": null
+   },
+   "plans": [
+    {
+     "gpus": 1,
+     "usable_gb": 48.0,
+     "weights_gb": 15.24,
+     "reserve_gb": 2.0,
+     "kv_budget_gb": 30.759999999999998,
+     "max_users": 65,
+     "users_priced": 4,
+     "speed": {
+      "users": 4,
+      "tokens_per_s_per_user": 10.759944007055225,
+      "tokens_per_s_total": 43.0397760282209
+     },
+     "cost": null,
+     "kwh_per_million_tokens": null
     }
    ]
   }

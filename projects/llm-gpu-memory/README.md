@@ -80,6 +80,48 @@ Run your own numbers with `--load` (how busy your GPUs really are) and `--price`
 - **Scriptable:** `--json` for pipelines and dashboards. One file, standard
   library only, Python 3.10+.
 
+## Mixture-of-experts: fast for one user, not for a crowd
+
+Mixtral 8x7B has 46.7B parameters, but each token is routed to 2 of its 8 experts, so a
+token only uses 12.9B of them. All 46.7B still have to sit in GPU memory. What changes is
+speed: a decode step reads only the experts its batch was sent to.
+
+With uniform routing, a step with *B* tokens reads 1 − (1 − k/E)<sup>B</sup> of the experts
+(k = experts per token, E = experts). Mixtral on 2 × H100, 8K tokens per user:
+
+| Users | Experts read per step | Mixtral tok/s per user | Dense 46.7B tok/s per user |
+|--:|--:|--:|--:|
+| 1 | 25% | 150 | 43 |
+| 2 | 44% | 90 | 42 |
+| 4 | 68% | 58 | 41 |
+| 8 | 90% | 43 | 39 |
+| 32 | 100% | 31 | 31 |
+
+One user gets 3.5× the speed of a dense model of the same size. By 8 users the advantage
+is 10%, and by 32 it's gone. Models with many small experts hold out longer: DeepSeek-V3
+(8 of 256) still reads only 64% of its experts with 32 users.
+
+Active parameters are worked out from `config.json` (expert count, experts per token,
+expert width, MoE layers) and match the model cards: Mixtral 12.9B, Qwen3-30B-A3B 3.3B,
+Qwen3-235B-A22B 22.3B, Kimi K2 32.9B; gpt-oss-120b 5.75B (OpenAI's 5.1B leaves out the
+output embedding) and DeepSeek-V3 40B (the checkpoint includes its extra prediction layer).
+
+## Laptops, desktops and energy
+
+`--gpu RTX-5090`, `RTX-4090`, `M5-Pro-64GB` and `M5-Max-128GB` size models for your own
+machine. Macs default to 75% of unified memory, roughly what macOS lets the GPU use (it
+varies by version: check `recommendedMaxWorkingSetSize` in your llama.cpp or Ollama log).
+NVIDIA does not list the RTX 4090's bandwidth, so it shows memory only.
+
+The kWh/1M column is GPU energy per million output tokens at the card's rated maximum
+power (NVIDIA spec pages): GPUs only, no CPU, network or cooling.
+
+## The hardware cheat-sheet
+
+[examples/hardware-cheatsheet.md](examples/hardware-cheatsheet.md): 8 devices (L4 to H200,
+MI300X, RTX 5090, M5 Max) across 5 workloads, with devices needed, speed per user, cost per
+user and energy per 1M tokens. Regenerate it with `python examples/hardware_cheatsheet.py`.
+
 ## What 12 popular open models need
 
 [examples/popular-models.md](examples/popular-models.md): the most-downloaded open models on
@@ -99,9 +141,11 @@ For N GPUs running one model with tensor parallelism:
 | KV per token | layers × 2 × KV heads × head dim × bytes | MLA: layers × (kv_lora_rank + rope dim) × bytes |
 | KV per conversation | KV per token ÷ layers × (full layers × context + sliding layers × min(context, window)) | sliding layers from the config's `layer_types` (gpt-oss, Gemma) |
 | max users | KV budget ÷ KV per conversation | |
-| step time | (weights + users × KV per conversation) ÷ (N × bandwidth × efficiency) | efficiency 0.6 of peak bandwidth |
+| weights read per step | dense: all weights; MoE: shared part + experts × (1 − (1 − k/E)^users) | uniform routing |
+| step time | (weights read + users × KV per conversation) ÷ (N × bandwidth × efficiency) | efficiency 0.6 of peak bandwidth |
 | tokens/s per user | 1 ÷ step time | |
 | $/1M output tokens | $/hour ÷ (users × tokens/s per user × load × 3600) × 10⁶ | load 1.0 (always full) |
+| kWh/1M output tokens | N × rated watts ÷ (users × tokens/s per user × load) × 10⁶ ÷ 3.6×10⁶ | GPUs only, at full power |
 
 Sizes are decimal GB (10⁹ bytes), the unit GPUs are sold in.
 
@@ -111,7 +155,7 @@ Sizes are decimal GB (10⁹ bytes), the unit GPUs are sold in.
 |---|---|
 | `--context` | tokens per conversation (default 8192) |
 | `--users` | concurrent conversations you need; marks the smallest fit |
-| `--gpu` / `--gpu-gb` | L4, A10G, L40S, A100-40GB, A100-80GB, H100-80GB, H200, MI300X, or any size |
+| `--gpu` / `--gpu-gb` | L4, A10G, L40S, A100-40GB, A100-80GB, H100-80GB, H200, MI300X, RTX-4090, RTX-5090, M5-Pro-64GB, M5-Max-128GB, or any size |
 | `--weights` / `--kv` | bf16, fp16, fp8, int8, int4, fp32; `--weights published` uses the checkpoint's real size (fp8 DeepSeek, 4-bit gpt-oss) |
 | `--utilization`, `--reserve-gb` | match your engine's settings |
 | `--params` | override the parameter count (required with a local `config.json`) |
@@ -147,8 +191,8 @@ Sources: cloud.google.com/products/compute/pricing/accelerator-optimized, instan
 ```
 
 AWS's own instance pages don't list prices, so AWS numbers come from
-instances.vantage.sh. Memory bandwidth comes from NVIDIA's spec pages; GPUs
-without a verified figure (A10G, A100 40GB, MI300X) show memory plans but no
+instances.vantage.sh. Memory bandwidth and power come from NVIDIA's, AMD's and Apple's spec pages; GPUs
+without a verified figure (A10G, A100 40GB, RTX 4090) show memory plans but no
 speed or $/token. Spot, reserved and committed-use prices are much lower; pass
 yours with `--price`.
 
@@ -161,8 +205,12 @@ yours with `--price`.
 - **Sliding windows set only by `sliding_window`** (older Mistral configs) are
   counted as full layers, since Qwen configs carry the same field switched off.
   Layers listed as `sliding_attention` in `layer_types` (gpt-oss, Gemma) are capped.
-- **Mixture-of-experts speed:** each step is costed as reading every expert,
-  which is close for a busy batch and pessimistic for a light one.
+- **Expert routing is assumed uniform.** Real routers favour some experts, so a batch
+  reads somewhat fewer of them than the estimate, and MoE models are a little faster at
+  medium batch sizes than shown. Expert weights are assumed to have the same precision as
+  the rest of the model (gpt-oss keeps attention in bf16 and experts in 4-bit).
+- **Energy** is the GPUs' rated maximum power, not a measurement: real draw while
+  decoding is often lower, and servers add CPU, network and cooling on top.
 - **Activation memory** grows with batch size and chunked-prefill settings;
   raise `--reserve-gb` if you run large prefill batches.
 - **Speed is an upper bound for generation only.** It ignores prompt

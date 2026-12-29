@@ -181,3 +181,69 @@ def test_published_weights_use_the_shipped_size():
     assert g.plan(m, 1, 80, 8192, weights_dtype="bf16").weights_gb == 116.8e9 * 2 / 1e9
     with pytest.raises(ValueError):
         g.model_from_config("x", cfg("qwen2.5-7b"), 7.62e9).weight_bytes("published")
+
+
+@pytest.mark.parametrize("name,params,published_active,tolerance", [
+    ("mixtral-8x7b", 46.70e9, 12.9e9, 0.01),  # Mistral: "12.9B active parameters"
+    ("qwen3-30b-a3b", 30.53e9, 3.3e9, 0.03),  # Qwen: "3.3B activated"
+    ("gpt-oss-120b", 116.83e9, 5.1e9, 0.15),  # OpenAI's 5.1B leaves out the 0.58B output embedding
+    ("deepseek-v3", 684.49e9, 37e9, 0.10),  # checkpoint includes the multi-token-prediction layer
+])
+def test_active_params_match_the_model_cards(name, params, published_active, tolerance):
+    m = g.model_from_config(name, cfg(name), params)
+    assert abs(m.active_params - published_active) / published_active < tolerance
+
+
+def test_dense_model_has_no_experts():
+    m = g.model_from_config("q", cfg("qwen2.5-7b"), 7.62e9)
+    assert (m.experts, m.active_params, m.experts_read(64)) == (0, 7.62e9, 1.0)
+    assert m.weight_bytes_read("bf16", 64) == m.weight_bytes("bf16")
+
+
+def test_moe_batch_reads_more_experts():
+    m = g.model_from_config("mixtral", cfg("mixtral-8x7b"), 46.70e9)
+    assert (m.experts, m.experts_per_token) == (8, 2)
+    assert m.experts_read(1) == 0.25
+    assert m.experts_read(32) > 0.999
+    one = m.weight_bytes_read("bf16", 1)
+    assert abs(one - m.active_params * 2) < 1e3  # one token reads exactly its active parameters
+    assert m.weight_bytes_read("bf16", 32) > 0.99 * m.weight_bytes("bf16")
+
+
+def test_moe_one_user_is_faster_than_a_dense_model_of_the_same_size():
+    moe = g.model_from_config("mixtral", cfg("mixtral-8x7b"), 46.70e9)
+    dense = g.Model("dense", 46.70e9, moe.layers, moe.kv_heads, moe.head_dim)
+    fast = g.speed(moe, 2, 3.35, 1, 8192).tokens_per_s_per_user
+    slow = g.speed(dense, 2, 3.35, 1, 8192).tokens_per_s_per_user
+    assert fast > 3 * slow
+    # with a full batch the advantage is gone
+    assert g.speed(moe, 2, 3.35, 32, 8192).tokens_per_s_per_user < 1.01 * g.speed(dense, 2, 3.35, 32, 8192).tokens_per_s_per_user
+
+
+def test_inconsistent_expert_count_falls_back_to_dense():
+    assert g.model_from_config("x", cfg("mixtral-8x7b"), 7e9).experts == 0
+
+
+def test_energy_per_million_tokens():
+    s = g.Speed(10, 100.0, 1000.0)  # 1000 tokens/s in total
+    # 2 GPUs x 700 W for 1000 s = 1.4 MJ = 0.389 kWh
+    assert abs(g.energy_kwh_per_million(700, 2, s) - 1400 * 1000 / 3.6e6) < 1e-12
+    assert g.energy_kwh_per_million(700, 2, s, load=0.5) == 2 * g.energy_kwh_per_million(700, 2, s)
+    assert g.energy_kwh_per_million(700, 2, None) is None
+
+
+def test_mac_defaults_to_its_gpu_memory_share(capsys):
+    g.main([str(CONFIGS / "qwen2.5-7b.json"), "--params", "7.62e9", "--gpu", "M5-Max-128GB", "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert out["utilization"] == 0.75
+    assert out["plans"][0]["usable_gb"] == 128 * 0.75
+    assert out["plans"][0]["cost"] is None  # nothing to rent
+    assert len(out["plans"]) == 1  # one laptop, no tensor parallelism
+    g.main([str(CONFIGS / "qwen2.5-7b.json"), "--params", "7.62e9", "--gpu", "M5-Max-128GB",
+            "--utilization", "0.9", "--json"])
+    assert json.loads(capsys.readouterr().out)["utilization"] == 0.9
+
+
+def test_cards_without_published_bandwidth_show_no_speed(capsys):
+    g.main([str(CONFIGS / "qwen2.5-7b.json"), "--params", "7.62e9", "--gpu", "RTX-4090", "--weights", "int8"])
+    assert "no verified bandwidth for RTX-4090" in capsys.readouterr().out

@@ -71,10 +71,11 @@
 
   <details>
     <summary>How it works, and what it leaves out</summary>
-    <p><b>Memory.</b> Usable memory is GPUs × card memory × 90% (vLLM's default). Subtract the weights and 2 GB per GPU of working space; what is left holds the KV cache, the memory each conversation needs. Max users = that budget ÷ KV cache per conversation. The model's real shape (layers, KV heads, DeepSeek's compressed cache) comes from its config.json.</p>
-    <p><b>Speed.</b> Generating a token is limited by memory bandwidth: every step reads all the weights plus every active conversation's KV cache. Tokens per second assumes 60% of the card's peak bandwidth. It is an upper bound on steady generation speed; it ignores prompt processing and compute limits.</p>
+    <p><b>Memory.</b> Usable memory is GPUs × card memory × 90% (vLLM's default), or 75% on a Mac, where macOS by default keeps about a quarter of unified memory away from the GPU. Subtract the weights and 2 GB per GPU of working space; what is left holds the KV cache, the memory each conversation needs. Max users = that budget ÷ KV cache per conversation. The model's real shape (layers, KV heads, DeepSeek's compressed cache) comes from its config.json.</p>
+    <p><b>Speed.</b> Generating a token is limited by memory bandwidth: every step reads the weights plus every active conversation's KV cache. Tokens per second assumes 60% of the card's peak bandwidth. A mixture-of-experts model (Mixtral, Qwen3-30B-A3B, DeepSeek, gpt-oss) sends each token to a few experts, so one user reads only the active parameters and is fast. A batch of users is routed to different experts: the share read per step is 1 − (1 − k/E)<sup>users</sup>, so at 32 users most experts are read anyway. Every expert must fit in memory regardless. It is an upper bound on steady generation speed; it ignores prompt processing and compute limits.</p>
     <p><b>Cost.</b> On-demand list prices from AWS, Azure, Google Cloud and Lambda, <span id="checked"></span>. $ per 1M tokens = $ per hour ÷ tokens per hour at the load you set. Real workloads are rarely at 100%.</p>
-    <p><b>Not modelled:</b> prefix caching, speculative decoding, batching overheads, multi-node setups, reserved or spot pricing. Mixture-of-experts models are costed as if every expert is read each step, which is close for a busy batch.</p>
+    <p><b>Energy.</b> kWh per 1M tokens = GPUs × rated maximum board power × time to generate them. It counts the GPUs only, at full power: no CPU, network or cooling. Apple doesn't publish chip power, so Macs show none.</p>
+    <p><b>Not modelled:</b> prefix caching, speculative decoding, batching overheads, multi-node setups, reserved or spot pricing, and uneven expert routing (real routers favour some experts, so a batch reads somewhat fewer of them than the uniform estimate).</p>
     <p>Same formulas as the <a href="https://github.com/PranavAmbekar/cloud-native/tree/main/projects/llm-gpu-memory">llm-gpu-memory</a> command-line tool, checked against it in CI.</p>
   </details>
 
@@ -99,6 +100,8 @@ const POPULAR = [
   ["Mistral 7B", "mistralai/Mistral-7B-Instruct-v0.3"],
   ["DeepSeek V3.2", "deepseek-ai/DeepSeek-V3.2"],
   ["gpt-oss 120B", "openai/gpt-oss-120b"],
+  ["Mixtral 8x7B", "mistralai/Mixtral-8x7B-Instruct-v0.1"],
+  ["Qwen3 30B-A3B", "Qwen/Qwen3-30B-A3B"],
 ];
 for (const [label, id] of POPULAR) {
   $("popular").insertAdjacentHTML("beforeend", `<option value="${id}">`);
@@ -108,7 +111,7 @@ for (const [label, id] of POPULAR) {
   $("presets").append(b);
 }
 for (const [g, s] of Object.entries(DATA.gpus))
-  $("gpu").insertAdjacentHTML("beforeend", `<option value="${g}">${g} (${s.memory_gb} GB)</option>`);
+  $("gpu").insertAdjacentHTML("beforeend", `<option value="${g}">${g} (${s.memory_gb} GB${s.usable ? " unified" : ""})</option>`);
 for (const d of Object.keys(DATA.bytes)) {
   $("weights").insertAdjacentHTML("beforeend", `<option>${d}</option>`);
   $("kv").insertAdjacentHTML("beforeend", `<option>${d}</option>`);
@@ -188,12 +191,13 @@ async function run() {
   const fit = r.rows.find((x) => x.gpus === r.recommended_gpus);
   let attn = m.mla_dim ? `compressed KV cache (${m.mla_dim} wide)` : `${m.kv_heads} KV heads`;
   if (m.sliding_layers) attn += `, ${m.sliding_layers} layers see only the last ${m.window} tokens`;
+  if (m.experts) attn += ` · mixture of experts: ${m.experts_per_token} of ${m.experts} per token, ${big(r.active_params)} active`;
   const offer = r.offer ? `${r.offer.provider} ${r.offer.instance}, ${r.offer.region}` : "your price";
 
   let verdict = "";
   if (opts.users) {
     if (!fit) {
-      verdict = `<div class="verdict bad"><b>${opts.users} users don't fit on 8 × ${opts.gpu}.</b> Try 8-bit or 4-bit weights, an fp8 KV cache, shorter conversations, a bigger GPU, or several copies of the model behind a load balancer.</div>`;
+      verdict = `<div class="verdict bad"><b>${opts.users} users don't fit on ${r.rows.length} × ${opts.gpu}.</b> Try 8-bit or 4-bit weights, an fp8 KV cache, shorter conversations, a bigger GPU, or several copies of the model behind a load balancer.</div>`;
     } else {
       const c = fit.cost, s = fit.speed;
       let line = `<b>${opts.users} users × ${opts.context.toLocaleString("en-US")} tokens need ${fit.gpus} × ${opts.gpu}.</b>`;
@@ -215,7 +219,8 @@ async function run() {
     <td>${x.speed ? Math.round(x.speed.tokens_per_s_per_user) : "–"}</td>
     <td>${x.cost ? money(x.cost.usd_per_hour) : "–"}</td>
     <td>${x.cost ? money(x.cost.usd_per_user_month) : "–"}</td>
-    <td>${x.cost ? money(x.cost.usd_per_million_tokens) : "–"}</td></tr>`).join("");
+    <td>${x.cost ? money(x.cost.usd_per_million_tokens) : "–"}</td>
+    <td>${x.kwh_per_million_tokens != null ? x.kwh_per_million_tokens.toFixed(2) : "–"}</td></tr>`).join("");
 
   $("out").innerHTML = `
     <div class="facts">
@@ -226,10 +231,10 @@ async function run() {
     </div>
     ${verdict}
     <div class="tablewrap"><table>
-      <tr><th>GPUs</th><th>Memory left for users</th><th>Max users</th><th>Priced for</th><th>Tokens/s per user</th><th>$ per hour</th><th>$ per user per month</th><th>$ per 1M tokens</th></tr>
+      <tr><th>GPUs</th><th>Memory left for users</th><th>Max users</th><th>Priced for</th><th>Tokens/s per user</th><th>$ per hour</th><th>$ per user per month</th><th>$ per 1M tokens</th><th>kWh per 1M tokens</th></tr>
       ${rows}
     </table></div>
-    <p class="note">Speed and cost are for the "priced for" users, each at a full ${opts.context.toLocaleString("en-US")}-token conversation. $ per 1M tokens assumes ${Math.round(opts.load * 100)}% load.${r.bandwidth_tbs ? "" : ` No verified memory bandwidth for ${opts.gpu}, so speed and $ per token aren't shown.`}</p>`;
+    <p class="note">Speed and cost are for the "priced for" users, each at a full ${opts.context.toLocaleString("en-US")}-token conversation. $ per 1M tokens and kWh assume ${Math.round(opts.load * 100)}% load${r.watts ? `; kWh counts ${r.watts} W per GPU, its rated maximum` : ""}.${r.bandwidth_tbs ? "" : ` No verified memory bandwidth for ${opts.gpu}, so speed and $ per token aren't shown.`}</p>`;
 }
 
 $("f").addEventListener("submit", (e) => { e.preventDefault(); run(); });

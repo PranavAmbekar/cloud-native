@@ -73,9 +73,9 @@ def main() -> None:
                      f"| {r['gpus']} | {tok} | {cost} |")
     lines += [
         "",
-        ("Speed is an upper bound from memory bandwidth (60% of peak), reading all weights every step; "
-        "mixture-of-experts models read fewer in practice. Not modelled: prefix caching, speculative decoding, "
-        "DeepSeek V3.2's small sparse-attention index cache."),
+        ("Speed is an upper bound from memory bandwidth (60% of peak). Mixture-of-experts models read only the "
+        "experts their batch is routed to; with 100 users that is nearly all of them. Not modelled: prefix "
+        "caching, speculative decoding, DeepSeek V3.2's small sparse-attention index cache."),
         "",
         "Built by [Pranav Ambekar](https://www.linkedin.com/in/pranav-a-a029921b1/).",
     ]

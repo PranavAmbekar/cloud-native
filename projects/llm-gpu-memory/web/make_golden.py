@@ -17,6 +17,8 @@ MODELS = {
     "deepseek-v3": (json.loads((CONFIGS / "deepseek-v3.json").read_text()), 684.5e9),
     "llama-3.1-70b": (g.KNOWN_SHAPES["llama-3.1-70b"], 70.55e9),
     "gpt-oss-120b": (json.loads((CONFIGS / "gpt-oss-120b.json").read_text()), 116.83e9),
+    "mixtral-8x7b": (json.loads((CONFIGS / "mixtral-8x7b.json").read_text()), 46.70e9),
+    "qwen3-30b-a3b": (json.loads((CONFIGS / "qwen3-30b-a3b.json").read_text()), 30.53e9),
 }
 # Checkpoint sizes as shipped (sum of safetensors files on Hugging Face), for --weights published.
 PUBLISHED = {"gpt-oss-120b": 65.25e9, "deepseek-v3": 688.6e9}
@@ -37,6 +39,13 @@ CASES = [
      {"context": 64, "weights": "int4"}),
     ("deepseek-v3", ["--gpu", "H200", "--users", "50", "--weights", "published"],
      {"gpu": "H200", "users": 50, "weights": "published"}),
+    ("mixtral-8x7b", ["--users", "1"], {"users": 1}),
+    ("mixtral-8x7b", ["--users", "32", "--load", "0.5"], {"users": 32, "load": 0.5}),
+    ("qwen3-30b-a3b", ["--gpu", "M5-Max-128GB", "--weights", "int4"], {"gpu": "M5-Max-128GB", "weights": "int4"}),
+    ("qwen3-30b-a3b", ["--gpu", "RTX-5090", "--weights", "int4", "--utilization", "0.8"],
+     {"gpu": "RTX-5090", "weights": "int4", "utilization": 0.8}),
+    ("qwen2.5-7b", ["--gpu", "RTX-4090", "--weights", "int8"], {"gpu": "RTX-4090", "weights": "int8"}),
+    ("qwen2.5-7b", ["--gpu", "M5-Pro-64GB", "--users", "4"], {"gpu": "M5-Pro-64GB", "users": 4}),
 ]
 
 real_load = g.load_model

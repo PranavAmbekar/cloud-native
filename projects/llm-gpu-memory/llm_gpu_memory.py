@@ -13,6 +13,9 @@ Reads the model's shape from Hugging Face (config.json + parameter count), then,
              KV budget = usable - weights - N x reserve;  max users = KV budget / KV per conversation
     speed    decoding is memory-bandwidth bound: each step reads the weights plus the batch's KV cache,
              step time = bytes read / (N x bandwidth x efficiency);  tokens/s per user = 1 / step time
+             mixture-of-experts: a step reads only the experts its batch is routed to, so one user is
+             fast and a busy batch reads almost every expert
+    energy   GPU board power x time: kWh per 1M output tokens (GPU only, at its rated maximum)
     cost     $/hour from dated public on-demand prices;  $/1M output tokens = $/hour / tokens per hour
 
 Standard library only. Sizes are decimal GB (10^9 bytes), the unit GPUs are sold in.
@@ -30,7 +33,7 @@ import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 GB = 1e9
 HOURS_PER_MONTH = 730
@@ -41,19 +44,31 @@ BYTES = {"fp32": 4.0, "bf16": 2.0, "fp16": 2.0, "fp8": 1.0, "int8": 1.0, "int4":
 class GPU:
     memory_gb: float
     bandwidth_tbs: float | None  # None: not verified from the vendor, so speed and cost-per-token are not shown
+    watts: float | None = None  # rated maximum board power; None: not published by the vendor
+    usable: float | None = None  # default share of memory a model may use, when not --utilization
 
 
-# Memory and bandwidth from the vendor spec pages (checked 2026-12-20):
-# nvidia.com/en-us/data-center/{h100,h200,a100,l4,l40s}/
+# From the vendor spec pages. Data center (checked 2026-12-20, power 2026-12-29):
+# nvidia.com/en-us/data-center/{h100,h200,a100,l4,l40s}/  (H100/H200 SXM "up to 700W", A100 SXM 400W);
+# MI300X from AMD's data sheet (amd.com .../amd-instinct-mi300x-data-sheet.pdf: 5.3 TB/s peak, 750W max TBP).
+# Desktop and laptop (checked 2026-12-29): nvidia.com/en-us/geforce/graphics-cards/compare/ (the RTX 4090's
+# bandwidth is not listed there) and apple.com/macbook-pro/specs/ (M5 Max with 40-core GPU, M5 Pro).
+# Apple does not publish chip power. macOS lets the GPU use about 75% of unified memory by default
+# (Apple documents no fixed share; it varies by version: check recommendedMaxWorkingSetSize in your
+# llama.cpp or Ollama log, and raise it with `sudo sysctl iogpu.wired_limit_mb=<MB>`).
 GPUS = {
-    "L4": GPU(24, 0.300),
+    "L4": GPU(24, 0.300, 72),
     "A10G": GPU(24, None),
-    "L40S": GPU(48, 0.864),
+    "L40S": GPU(48, 0.864, 350),
     "A100-40GB": GPU(40, None),
-    "A100-80GB": GPU(80, 2.039),
-    "H100-80GB": GPU(80, 3.35),
-    "H200": GPU(141, 4.8),
-    "MI300X": GPU(192, None),
+    "A100-80GB": GPU(80, 2.039, 400),
+    "H100-80GB": GPU(80, 3.35, 700),
+    "H200": GPU(141, 4.8, 700),
+    "MI300X": GPU(192, 5.3, 750),
+    "RTX-4090": GPU(24, None, 450),
+    "RTX-5090": GPU(32, 1.792, 575),
+    "M5-Pro-64GB": GPU(64, 0.307, None, 0.75),
+    "M5-Max-128GB": GPU(128, 0.614, None, 0.75),
 }
 
 PRICES_CHECKED = "2026-12-20"
@@ -131,6 +146,23 @@ class Model:
     sliding_layers: int = 0  # layers that only attend to the last `window` tokens (config layer_types)
     window: int = 0
     published_bytes: float | None = None  # size of the checkpoint's safetensors files, as shipped
+    experts: int = 0  # mixture-of-experts: routed experts per MoE layer (0 = dense model)
+    experts_per_token: int = 0  # experts each token is routed to
+    expert_params: float = 0  # parameters in all routed experts, all MoE layers
+
+    @property
+    def active_params(self) -> float:
+        """Parameters one token uses: everything except the experts it is not routed to."""
+        if not self.experts:
+            return self.params
+        return self.params - self.expert_params * (1 - self.experts_per_token / self.experts)
+
+    def experts_read(self, batch: int) -> float:
+        """Share of routed experts a decode step touches with `batch` tokens, if routing is uniform:
+        1 - (1 - k/E)^batch. One token reads k/E of them; a big batch reads nearly all."""
+        if not self.experts:
+            return 1.0
+        return 1 - (1 - self.experts_per_token / self.experts) ** max(batch, 1)
 
     def kv_bytes_per_token(self, kv_dtype: str = "bf16") -> float:
         """Per token of context, counting every layer (the cost while the context is short)."""
@@ -151,6 +183,36 @@ class Model:
             return self.published_bytes
         return self.params * BYTES[weights_dtype]
 
+    def weight_bytes_read(self, weights_dtype: str, batch: int) -> float:
+        """Weight bytes one decode step streams from memory for `batch` tokens.
+        Dense models read everything; MoE models read the shared part plus the experts hit."""
+        total = self.weight_bytes(weights_dtype)
+        if not self.experts:
+            return total
+        share = self.expert_params / self.params
+        return total * (1 - share) + total * share * self.experts_read(batch)
+
+
+def _moe(c: dict, params: float) -> tuple[int, int, float]:
+    """(experts, experts per token, routed-expert parameters) from a config, or zeros if dense.
+
+    Covers the DeepSeek (n_routed_experts), Mixtral / gpt-oss (num_local_experts) and Qwen MoE
+    (num_experts) config styles. Each expert is a gated MLP: 3 x hidden x expert width.
+    """
+    experts = c.get("n_routed_experts") or c.get("num_local_experts") or c.get("num_experts") or 0
+    k = c.get("num_experts_per_tok") or c.get("experts_per_token") or 0
+    width = c.get("moe_intermediate_size") or c.get("intermediate_size") or 0
+    if not (experts and k and width) or k >= experts:
+        return 0, 0, 0.0
+    step = c.get("decoder_sparse_step") or c.get("moe_layer_freq") or c.get("interleave_moe_layer_step") or 1
+    dense = (c.get("first_k_dense_replace") or 0) + len(c.get("mlp_only_layers") or [])
+    # DeepSeek ships a multi-token-prediction layer (num_nextn_predict_layers) in the checkpoint.
+    layers = (c["num_hidden_layers"] - dense) // step + (c.get("num_nextn_predict_layers") or 0)
+    total = 3 * c["hidden_size"] * width * experts * layers
+    if total >= params:  # the parameter count disagrees with the config: treat as dense
+        return 0, 0, 0.0
+    return experts, k, float(total)
+
 
 def model_from_config(name: str, cfg: dict, params: float, published_bytes: float | None = None) -> Model:
     """Pull the attention shape out of a Hugging Face config.json."""
@@ -162,6 +224,7 @@ def model_from_config(name: str, cfg: dict, params: float, published_bytes: floa
         mla = c["kv_lora_rank"] + c.get("qk_rope_head_dim", 0)
     # Only an explicit per-layer list counts: Qwen configs carry a sliding_window value but leave it off.
     sliding = sum(t == "sliding_attention" for t in c.get("layer_types") or [])
+    experts, k, expert_params = _moe(c, params)
     return Model(
         name=name,
         params=params,
@@ -172,6 +235,9 @@ def model_from_config(name: str, cfg: dict, params: float, published_bytes: floa
         sliding_layers=sliding,
         window=(c.get("sliding_window") or 0) if sliding else 0,
         published_bytes=published_bytes,
+        experts=experts,
+        experts_per_token=k,
+        expert_params=expert_params,
     )
 
 
@@ -281,13 +347,13 @@ def speed(
 ) -> Speed:
     """Decode speed with `users` conversations at full `context`, bandwidth-bound.
 
-    Every decode step streams all weights (all experts, for MoE: with a busy batch most are hit)
-    plus every active conversation's KV cache from GPU memory. Prefill and compute limits are
+    Every decode step streams the weights it needs (for MoE, only the experts the batch is routed
+    to) plus every active conversation's KV cache from GPU memory. Prefill and compute limits are
     ignored, so treat this as an upper bound on steady-state generation speed.
     """
     if users <= 0:
         return Speed(0, 0.0, 0.0)
-    bytes_per_step = m.weight_bytes(weights_dtype) + users * m.kv_bytes(context, kv_dtype)
+    bytes_per_step = m.weight_bytes_read(weights_dtype, users) + users * m.kv_bytes(context, kv_dtype)
     step_s = bytes_per_step / (gpus * bandwidth_tbs * 1e12 * efficiency)
     return Speed(users, 1 / step_s, users / step_s)
 
@@ -299,6 +365,14 @@ def cost(per_gpu_hour: float, gpus: int, users: int, s: Speed | None, load: floa
     if s and s.tokens_per_s_total > 0 and load > 0:
         per_m = hourly / (s.tokens_per_s_total * load * 3600) * 1e6
     return Cost(hourly, hourly * HOURS_PER_MONTH, per_user, per_m)
+
+
+def energy_kwh_per_million(watts: float, gpus: int, s: Speed | None, load: float = 1.0) -> float | None:
+    """GPU energy for 1M output tokens at the rated maximum board power (an upper bound for the
+    GPUs alone: no CPU, network or cooling). At partial load, idle time is billed to the tokens too."""
+    if not s or s.tokens_per_s_total <= 0 or load <= 0:
+        return None
+    return watts * gpus / (s.tokens_per_s_total * load) * 1e6 / 3.6e6
 
 
 def smallest_fit(plans: list[Plan], users: int) -> Plan | None:
@@ -333,7 +407,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--weights", choices=[*BYTES, "published"], default="bf16",
                    help="weight precision; 'published' = the checkpoint's real size as shipped on Hugging Face")
     p.add_argument("--kv", choices=BYTES, default="bf16", help="KV cache precision")
-    p.add_argument("--utilization", type=float, default=0.90, help="share of GPU memory the engine may use")
+    p.add_argument("--utilization", type=float,
+                   help="share of GPU memory the engine may use (default 0.90; 0.75 on Macs)")
     p.add_argument("--reserve-gb", type=float, default=2.0, help="per-GPU reserve for activations etc.")
     p.add_argument("--params", type=float, help="parameter count, e.g. 7.6e9 (else read from Hugging Face)")
     p.add_argument("--revision", default="main")
@@ -360,10 +435,13 @@ def main(argv: list[str] | None = None) -> int:
     gpu_gb = a.gpu_gb or spec.memory_gb
     gpu_name = f"{a.gpu_gb:g}GB" if a.gpu_gb else a.gpu
     bandwidth = None if a.gpu_gb else spec.bandwidth_tbs
+    watts = None if a.gpu_gb else spec.watts
+    utilization = a.utilization or (None if a.gpu_gb else spec.usable) or 0.90
     offer = None if a.price else cheapest(a.gpu, a.provider)
     per_gpu_hour = a.price or (offer.per_gpu_hour if offer else None)
 
-    plans = [plan(m, n, gpu_gb, a.context, a.weights, a.kv, a.utilization, a.reserve_gb) for n in TP_SIZES]
+    sizes = (1,) if (spec.usable and not a.gpu_gb) else TP_SIZES  # a laptop is one device
+    plans = [plan(m, n, gpu_gb, a.context, a.weights, a.kv, utilization, a.reserve_gb) for n in sizes]
     if a.weights == "published" and not m.published_bytes:
         p.error("--weights published needs a Hugging Face model id (the size comes from its file list)")
     per_user_gb = m.kv_bytes(a.context, a.kv) / GB
@@ -374,18 +452,21 @@ def main(argv: list[str] | None = None) -> int:
         u = a.users if (fit is x and a.users) else x.max_users
         s = speed(m, x.gpus, bandwidth, u, a.context, a.weights, a.kv, a.efficiency) if bandwidth and u else None
         c = cost(per_gpu_hour, x.gpus, u, s, a.load) if per_gpu_hour and u else None
-        rows.append((x, u, s, c))
+        kwh = energy_kwh_per_million(watts, x.gpus, s, a.load) if watts else None
+        rows.append((x, u, s, c, kwh))
 
     if a.json:
         print(json.dumps({
             "model": asdict(m), "gpu": gpu_name, "gpu_gb": gpu_gb, "bandwidth_tbs": bandwidth,
+            "watts": watts, "utilization": utilization, "active_params": m.active_params,
             "context": a.context, "weights_dtype": a.weights, "kv_dtype": a.kv,
             "kv_gb_per_conversation": per_user_gb, "users": a.users,
             "recommended_gpus": fit.gpus if fit else None,
             "price": {"usd_per_gpu_hour": per_gpu_hour, "offer": asdict(offer) if offer else None,
                       "checked": PRICES_CHECKED if offer else None},
             "plans": [{**asdict(x), "users_priced": u, "speed": asdict(s) if s else None,
-                       "cost": asdict(c) if c else None} for x, u, s, c in rows],
+                       "cost": asdict(c) if c else None, "kwh_per_million_tokens": kwh}
+                      for x, u, s, c, kwh in rows],
         }, indent=2))
         return 0 if (fit or not a.users) else 2
 
@@ -393,6 +474,9 @@ def main(argv: list[str] | None = None) -> int:
     if m.sliding_layers:
         attn += f", {m.sliding_layers} layers see only the last {m.window:,} tokens"
     print(f"{m.name}: {_fmt(m.params)} params, {m.layers} layers, {attn}")
+    if m.experts:
+        print(f"mixture of experts: {m.experts_per_token} of {m.experts} experts per token, "
+              f"{_fmt(m.active_params)} active params (all {_fmt(m.params)} must fit in memory)")
     print(f"weights {a.weights}: {plans[0].weights_gb:.1f} GB   "
           f"KV cache {a.kv}: {per_user_gb:.2f} GB per {a.context:,}-token conversation")
     if offer:
@@ -402,26 +486,30 @@ def main(argv: list[str] | None = None) -> int:
         print(f"price: ${per_gpu_hour:.2f}/GPU-hour (yours)")
     print()
     print(f"{'GPUs':<16}{'KV budget':>10}{'max users':>10}{'priced at':>10}{'tok/s/user':>11}{'$/hour':>9}"
-          f"{'$/user/mo':>11}{'$/1M tok':>10}")
-    for x, u, s, c in rows:
+          f"{'$/user/mo':>11}{'$/1M tok':>10}{'kWh/1M':>8}")
+    for x, u, s, c, kwh in rows:
         mark = "  <-" if fit is x else ""
         print(f"{x.gpus} x {gpu_name:<12}{x.kv_budget_gb:>10.1f}{x.max_users:>10}{(u or '-'):>10}"
               f"{(f'{s.tokens_per_s_per_user:.0f}' if s else '-'):>11}"
               f"{(_money(c.usd_per_hour) if c else '-'):>9}"
               f"{(_money(c.usd_per_user_month) if c else '-'):>11}"
-              f"{(_money(c.usd_per_million_tokens) if c else '-'):>10}{mark}")
+              f"{(_money(c.usd_per_million_tokens) if c else '-'):>10}"
+              f"{(f'{kwh:.2f}' if kwh is not None else '-'):>8}{mark}")
     print(f"\nspeed and cost are for the 'priced at' users, each at {a.context:,} tokens; "
           f"$/1M tok assumes {a.load:.0%} load")
+    if watts:
+        print(f"kWh/1M = GPU energy per 1M output tokens at {watts:g} W per GPU (rated maximum; "
+              "no CPU, network or cooling)")
     if not bandwidth:
         print(f"(no verified bandwidth for {gpu_name}: speed and $/1M tokens not shown)")
 
     if a.users:
         print()
         if not fit:
-            print(f"{a.users} users x {a.context:,} tokens do not fit on 8 x {gpu_name}: "
+            print(f"{a.users} users x {a.context:,} tokens do not fit on {sizes[-1]} x {gpu_name}: "
                   "try --weights int8/int4, --kv fp8, a shorter --context, or more replicas")
             return 2
-        _, _, s, c = next(r for r in rows if r[0] is fit)
+        _, _, s, c, _ = next(r for r in rows if r[0] is fit)
         print(f"{a.users} users x {a.context:,} tokens: {fit.gpus} x {gpu_name}")
         if c and c.usd_per_million_tokens and a.api_price:
             ratio = c.usd_per_million_tokens / a.api_price
