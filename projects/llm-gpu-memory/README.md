@@ -124,7 +124,9 @@ user and energy per 1M tokens. Regenerate it with `python examples/hardware_chea
 
 More generated tables, each reproducible with the script next to it:
 [which open models run on your own machine](examples/own-machine.md) (RTX and Mac, one user) and
-[how much electricity one answer uses](examples/energy-per-answer.md) (by model, batch and load).
+[how much electricity one answer uses](examples/energy-per-answer.md) (by model, batch and load), and
+[what AI costs in five industries](examples/industry-sizing.md) (software, banking, manufacturing,
+healthcare, retail).
 
 ## What 12 popular open models need
 
